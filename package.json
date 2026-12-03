@@ -1,0 +1,24 @@
+{
+  "name": "court-collapse",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "tsx tests/run.ts",
+    "assets": "python3 tools/extract_characters.py && python3 tools/extract_props.py && python3 tools/prepare_court.py && python3 tools/extract_portraits.py"
+  },
+  "dependencies": {
+    "@fontsource/bangers": "^5.3.0",
+    "@fontsource/permanent-marker": "^5.3.0",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
