@@ -62,14 +62,49 @@ test('score increments once per basket and collapse happens once', () => {
   assert(scores === 1 && collapses === 1 && w.score[0] === 1, `scores=${scores} collapses=${collapses} score=${w.score}`);
 });
 
-test('scoring from a permanent pad still breaks the nearest tile (design rule)', () => {
+test('scoring from a permanent end platform awards the point and breaks nothing (v2 rule)', () => {
   const w = setupShooter(0, 1150);
   shootAt(w, 0, SHOT.sweetCenter);
-  assert(scoredIn(w).scored, 'should score from under the rim');
+  const r = scoredIn(w);
+  assert(r.scored && w.score[0] === 1, 'should score from under the rim');
   finishCollapse(w);
-  const gone = w.platforms.filter((p) => p.state === 'gone');
-  assert(gone.length === 1 && gone[0].index === 9, `expected tile 9 to break, got ${gone.map((g) => g.index)}`);
-  assert(w.platforms.filter((p) => p.kind === 'permanent').every((p) => p.state === 'intact'), 'permanent platforms must stay');
+  assert(w.platforms.every((p) => p.state === 'intact'), 'no tile may break for a basket from the end platform');
+});
+
+test('every tile position can be destroyed by a basket released from it', () => {
+  for (let i = 0; i < 10; i++) {
+    const probe = new World();
+    const t = probe.platforms.find((p) => p.index === i)!;
+    const x = (t.x0 + t.x1) / 2;
+    const w = setupShooter(0, x);
+    shootAt(w, 0, SHOT.sweetCenter);
+    const r = scoredIn(w, 700);
+    assert(r.scored, `perfect shot from tile ${i} (x=${x}) should score`);
+    finishCollapse(w);
+    const gone = w.platforms.filter((p) => p.state === 'gone');
+    assert(gone.length === 1 && gone[0].index === i, `tile ${i}: expected only it to break, got ${gone.map((g) => g.index)}`);
+  }
+});
+
+test('ball entering the hoop from below does not score', () => {
+  const w = new World();
+  untilPlay(w);
+  const h = w.hoop('right');
+  w.ball.x = h.cx; w.ball.y = h.rimY + 60; w.ball.vx = 0; w.ball.vy = -700; w.ball.state = 'loose'; w.ball.owner = -1;
+  w.players[0].x = 300; w.players[1].x = 1000;
+  for (let i = 0; i < 25; i++) w.step(idle());
+  assert(w.score[0] === 0 && w.score[1] === 0, 'upward pass through the rim must not count');
+});
+
+test('ball hitting the outside of the rim does not score', () => {
+  const w = new World();
+  untilPlay(w);
+  const h = w.hoop('right');
+  w.ball.x = h.xFront - 30; w.ball.y = h.rimY - 120; w.ball.vx = 60; w.ball.vy = 0; w.ball.state = 'loose'; w.ball.owner = -1;
+  w.players[0].x = 300; w.players[1].x = 900;
+  let scored = false;
+  for (let i = 0; i < 120; i++) { w.step(idle()); if (w.events.some((e) => e.type === 'score')) scored = true; }
+  assert(!scored, 'a ball dropping onto the outside of the front rim must not score');
 });
 
 test('jump shot breaks the platform the shooter jumped from', () => {
@@ -91,8 +126,8 @@ test('jump shot breaks the platform the shooter jumped from', () => {
   }
 });
 
-test('dunk scores, is flagged, and breaks a tile', () => {
-  const w = setupShooter(0, 1000);
+test('dunk scores, is flagged, and breaks the take-off tile', () => {
+  const w = setupShooter(0, 990);
   stepN(w, 1, () => p1({ jump: true, right: true }));
   let dunked = false;
   for (let i = 0; i < 90 && !dunked; i++) {
@@ -108,7 +143,7 @@ test('dunk scores, is flagged, and breaks a tile', () => {
 });
 
 test('defender jumping in front blocks a shot', () => {
-  const w = setupShooter(0, 700, { opponentX: 745 });
+  const w = setupShooter(0, 700, { opponentX: 748 });
   const d = w.players[1];
   // shooter charges, defender times a jump
   const steps = Math.round((SHOT.sweetCenter * SHOT.chargeTime) / SIM.dt);

@@ -1,8 +1,10 @@
 # Court Collapse
 
-**Every Bucket Breaks the Court.** A competitive 2D arcade basketball game for the browser where every basket you score permanently knocks out a piece of the court.
+**Every Bucket Breaks the Court.** A competitive 2D arcade basketball game for the browser. Every basket you score permanently knocks out the piece of court you shot from.
 
 Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to Vercel with no backend.
+
+![Intact court](docs/screenshots/01-intact-court.jpg)
 
 ## Play locally
 
@@ -10,7 +12,7 @@ Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to V
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # production build in dist/
-npm test           # headless gameplay tests (23 scenarios + CPU-vs-CPU matches)
+npm test           # headless gameplay tests (26 scenarios incl. CPU-vs-CPU matches)
 ```
 
 **Deploy to Vercel:** import the repo. Framework preset: Vite. Build command: `npm run build`. Output directory: `dist`.
@@ -27,70 +29,73 @@ npm test           # headless gameplay tests (23 scenarios + CPU-vs-CPU matches)
 
 - Against the CPU, either key set controls Player 1.
 - Esc or P pauses.
-- Touch devices get on-screen buttons in the empty space below the court. Add `?touch=1` to the URL to force them on desktop.
+- Touch devices get on-screen buttons below the court. Add `?touch=1` to the URL to force them on desktop.
 
-## Rules as implemented
+## Rules
 
 - First to 5 wins.
-- A made basket breaks the court tile the shot was released from. For jump shots, that's the tile you jumped off.
-- The tile cracks, shakes and drops into the void for the rest of the match.
-- After every point, both players reset to their home pads. The player who conceded gets the ball.
+- A made basket breaks the tile the shot was released from. For jump shots and dunks, that's the tile you jumped off.
+- Baskets from the indestructible end platforms under the hoops break nothing (v2 rule). This is one flag: `COURT.permanentShotBreaksNearest` in `src/config/gameplay.ts`.
+- After a point, both players reset to their end platforms and the player who conceded gets the ball.
 - Falling into a gap means a short respawn. If you were holding the ball, you lose it.
-- If the ball goes out, possession goes to whoever didn't touch it last.
+- A ball that drops into the void goes to whoever didn't touch it last.
 - **Safety nets:**
   - 10-second shot clock.
   - A ball left untouched for 7 seconds is reset to the middle.
-  - Any gap too wide to jump gets a glowing crown **rescue pad**, so the court can never become impossible to cross.
-- **Design change from the original brief:** a basket scored from one of the indestructible pads under the hoops breaks the *nearest* intact tile. Under the original rule, standing under the rim would switch off the core mechanic. This is a single flag: `COURT.permanentShotBreaksNearest` in `src/config/gameplay.ts`.
+  - Any gap too wide to jump gets a clearly marked hazard-striped **stepping pad**, so the court can never become impossible to cross.
 
 All balancing values live in `src/config/gameplay.ts`.
+
+## How the V2 visuals work
+
+- **Sharp rendering** (`src/render/scale.ts`): the canvas is created at a render scale (RS) picked from the window size and devicePixelRatio, from 1 up to 2.5. Every camera zooms by RS, all vector art is rasterised at RS, and text renders at RS, so nothing is ever upscaled. Add `?rs=2` to the URL to force a scale.
+- **Vector art** (`src/art/svgArt.ts`, `src/art/characterArt.ts`): the background, court tiles, crack overlays, supports, end platforms, court markings, hoops, ball, effects and every character body part are generated as SVG in code. They're rasterised once at load.
+- **Modular court:**
+  - The 10 middle tiles are identical 96-unit slabs, each with its own steel support.
+  - The court markings are one strip, and each platform shows only its cropped slice of it. A broken tile takes its markings and support with it.
+  - The background contains no floor, hoops or players.
+- **Character rigs** (`src/render/Rig.ts`, `src/render/PlayerView.ts`):
+  - JET and BRICK are posed by forward kinematics. The run cycle follows distance travelled, jump poses follow vertical velocity, and the shot release pose lands on the release frame.
+  - Proportions can't drift between frames.
+  - The faces are the four expression heads from the original model sheet, cut out by `tools/extract_heads.py` and resampled to the exact on-screen size.
+- **One basketball:** while a player holds it, the ball is drawn at the rig's hand, and dribbling follows the hand. No character art contains a ball.
 
 ## Project layout
 
 ```
-art-source/            original supplied artwork (not shipped)
-tools/                 Python asset pipeline (Pillow + SciPy)
-  extract_characters.py  slices the irregular sprite sheets by connected components,
-                         removes baked drop shadows, normalises scale, aligns pivots,
-                         packs uniform spritesheets + JSON manifests
-  extract_props.py       court pieces, VFX and UI icons -> one texture atlas
-  prepare_court.py       removes the painted floor from the backdrop, cuts the front
-                         rim/net overlays, makes the night-rain grade, measures rims
-  extract_portraits.py   character-select busts
-public/assets/         generated, shipped assets (WebP)
+art-source/            original supplied artwork (kept for reference; only the model sheet's faces are used)
+tools/extract_heads.py cuts the 4 expression heads per character from the model sheet
+public/assets/         face PNGs + metadata
 src/
-  config/              gameplay balance, characters/animations, courts
-  sim/World.ts         deterministic fixed-step simulation (no Phaser): movement,
-                       possession, shooting, dunks, blocks, steals, scoring,
-                       destruction, rescue pads, respawns, safeguards
-  sim/CPU.ts           finite-state-machine CPU with gap-aware navigation, 3 difficulties
-  render/              court/void view, player animation state, pooled effects
-  scenes/              boot/preload, menu, select screens, match, tutorial, overlays
+  config/              gameplay balance, characters, courts
+  sim/World.ts         deterministic fixed-step simulation (no Phaser)
+  sim/CPU.ts           FSM CPU: gap-aware ground navigation + predictive air steering
+  art/                 SVG art generators + rasteriser
+  render/              render scale, court view, rigs, player view, effects
+  scenes/              preload, menu, character select, match, tutorial, overlays
   audio/Sound.ts       all SFX + music synthesised with Web Audio (no audio files)
 tests/                 headless gameplay tests
+docs/screenshots/      captured from the running game
 ```
-
-Regenerate assets after changing source art with `npm run assets`. Needs Python 3 with Pillow, NumPy and SciPy.
 
 ## Status
 
 **Done:**
 - Quick Match vs CPU (Easy / Normal / Hard)
 - Local 2-player
-- Character select (JET, BRICK) and court select
+- Character select
 - Interactive tutorial, auto-shown before a new player's first CPU match and skippable
-- Pause and settings (volumes, mute, screen shake, reduced motion, fullscreen, controls). Settings persist in localStorage.
+- Pause and settings (volumes, mute, screen shake, reduced motion, fullscreen). Settings persist in localStorage.
 - Results screen with stats and instant rematch
 - Touch controls with multi-touch
 - Procedural music and SFX
 
-**Courts:** Rooftop Rumble (sunset) and a Midnight Rain colour grade of the same rooftop.
+**Courts:** the Rooftop court is complete. Underground and Midnight are deliberately not built yet; the V2 brief asks for the first court to be finished first.
 
-**Known limitations / needs art:**
-- **Underground** and **Midnight Alley** are not in the game. Their backdrop illustrations weren't in the supplied art. They can be added through `tools/prepare_court.py` and `src/config/courts.ts` once the art exists.
-- The sprite sheets don't include **Land** or **Respawn** animations, so jump frames and a respawn effect stand in for them. BRICK has no dedicated **Stumble** row; it reuses defeat frames.
-- JET's shoot and dunk frames have the ball painted in, but BRICK's don't. For BRICK, the game draws the real ball at the hands.
+The v1 build is preserved on the `v1-first-build` branch.
+
+**Known limitations:**
+- Not yet tested on real phones or in Safari and Firefox. Browser checks so far are headless Chrome only.
+- The render scale is chosen once at load. Enlarging the window a lot afterwards falls back to normal browser scaling until you reload.
 - Local 2-player needs a shared keyboard. On touch screens, only Player 1 has buttons.
-- Not yet tested on real phones or in Safari and Firefox.
 - No real playtester feedback yet.
-- Collapse Survival, Boss Rush, Daily Court and online play aren't built. They're planned for later, as the brief specified.

@@ -1,27 +1,28 @@
 import Phaser from 'phaser';
 import { Sound } from '../audio/Sound';
 import { CHARACTERS } from '../config/characters';
-import { COURTS } from '../config/courts';
-import { MATCH, SIM } from '../config/gameplay';
+import { BALL, MATCH, SIM, VIEW } from '../config/gameplay';
 import { CourtView, DEPTH } from '../render/CourtView';
 import { Effects } from '../render/Effects';
 import { PlayerView } from '../render/PlayerView';
+import { ART, setupCamera } from '../render/scale';
 import { CPUController } from '../sim/CPU';
 import { GameEvent, Input, World } from '../sim/World';
 import { Hud, TouchControls } from '../ui/Hud';
-import { comic } from '../ui/ui';
+import { comic, PAL } from '../ui/ui';
 import { getSettings, matchSetup, setSettings } from '../util/settings';
 import { Tutorial } from './Tutorial';
+import type { HeadMeta } from '../render/Rig';
 
 type Keys = Record<'w' | 'a' | 's' | 'd' | 'up' | 'down' | 'left' | 'right' | 'space', Phaser.Input.Keyboard.Key>;
 
 export class MatchScene extends Phaser.Scene {
   world!: World;
   private court!: CourtView;
-  private views: PlayerView[] = [];
+  views: PlayerView[] = [];
   private ball!: Phaser.GameObjects.Image;
   private ballTrail!: Phaser.GameObjects.Graphics;
-  private ballArrow!: Phaser.GameObjects.Text;
+  private ballArrow!: Phaser.GameObjects.Triangle;
   private trail: { x: number; y: number }[] = [];
   fx!: Effects;
   private hud!: Hud;
@@ -31,36 +32,34 @@ export class MatchScene extends Phaser.Scene {
   private acc = 0;
   private hitstop = 0;
   private slowmo = 0;
-  private timeScale = 1;
   private banner!: Phaser.GameObjects.Text;
+  private hint?: Phaser.GameObjects.Container;
   private tutorial: Tutorial | null = null;
   private lastVx = [0, 0];
   private resultsShown = false;
+  private lastNow = 0;
   private visHandler = () => { if (document.hidden) this.openPause(); };
 
   constructor() { super('Match'); }
 
   create(): void {
+    setupCamera(this);
     const setup = matchSetup;
     const tut = setup.mode === 'tutorial';
-    this.cameras.main.fadeIn(220, 11, 13, 20);
+    this.cameras.main.fadeIn(200, 24, 27, 40);
     this.world = new World(tut ? { active: [true, false], pointsToWin: 99 } : {});
-    const court = COURTS.find((c) => c.id === (tut ? 'rooftop' : setup.court)) ?? COURTS[0];
-    this.court = new CourtView(this, court, this.world);
+    this.court = new CourtView(this, this.world);
     this.fx = new Effects(this);
     const labels: [string, string] = setup.mode === 'cpu' ? ['P1', 'CPU'] : ['P1', 'P2'];
     const chars = tut ? (['jet', 'brick'] as const) : setup.chars;
-    this.views = [0, 1].map((i) => new PlayerView(this, this.world, i as 0 | 1, chars[i], labels[i]));
-    this.ball = this.add.image(0, 0, 'atlas', 'ball').setDepth(DEPTH.ball).setDisplaySize(28, 28);
+    const heads = this.cache.json.get('heads') as Record<string, HeadMeta[]>;
+    this.views = [0, 1].map((i) => new PlayerView(this, this.world, i as 0 | 1, chars[i], labels[i], heads[chars[i]]));
+    this.ball = this.add.image(0, 0, 'ball').setDepth(DEPTH.ball).setScale(ART);
     this.ballTrail = this.add.graphics().setDepth(DEPTH.ball - 1);
-    this.ballArrow = comic(this, 0, 18, '▲', 30, '#FF7849', 5).setDepth(DEPTH.hud).setVisible(false);
-    this.hud = new Hud(this, [chars[0], chars[1]], labels, () => this.openPause(), () => {
-      const m = !getSettings().muted; setSettings({ muted: m }); this.hud.setMuted(m);
-    });
-    this.hud.setMuted(getSettings().muted);
-    if (tut) this.hud.names[1].setVisible(false);
+    this.ballArrow = this.add.triangle(0, 14, 0, 12, 10, 0, 20, 12, 0xf88a24).setStrokeStyle(3, 0x252330).setDepth(DEPTH.hud).setVisible(false);
+    this.hud = new Hud(this, [chars[0], chars[1]], labels, () => this.openPause(), tut);
     this.touch = new TouchControls(this, new URLSearchParams(location.search).has('touch'));
-    this.banner = comic(this, 640, 330, '', 96, '#F5E6CB', 12).setDepth(DEPTH.fx + 5).setVisible(false);
+    this.banner = comic(this, VIEW.w / 2, 250, '', 84, '#FFF5E7', 10).setDepth(DEPTH.fx + 5).setVisible(false);
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -71,15 +70,27 @@ export class MatchScene extends Phaser.Scene {
 
     this.cpu = setup.mode === 'cpu' ? new CPUController(1, setup.difficulty, (Date.now() & 0xffff) + 1) : null;
     this.tutorial = tut ? new Tutorial(this, this.world) : null;
-    this.lastNow = 0;
+    this.acc = 0; this.hitstop = 0; this.slowmo = 0; this.resultsShown = false; this.lastNow = 0;
     this.events.on('resume', () => { this.lastNow = 0; });
-    this.acc = 0; this.hitstop = 0; this.slowmo = 0; this.timeScale = 1; this.resultsShown = false;
     this.trail = [];
+    if (!tut && !this.touch.visible && (getSettings().matchesPlayed ?? 0) < 3) this.showControlsHint();
     Sound.music('match');
     Sound.setIntensity(0);
     document.addEventListener('visibilitychange', this.visHandler);
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', this.visHandler));
     this.handleEvents(this.world.drainEvents());
+  }
+
+  /** Controls reminder for a player's first few matches; it disappears after the first basket. */
+  private showControlsHint(): void {
+    const c = this.add.container(VIEW.w / 2, VIEW.h - 34).setDepth(DEPTH.hud);
+    const g = this.add.graphics();
+    g.fillStyle(PAL.uiDark, 0.92).fillRoundedRect(-300, -22, 600, 44, 12);
+    g.lineStyle(3, PAL.outline).strokeRoundedRect(-300, -22, 600, 44, 12);
+    const versus = matchSetup.mode === 'versus';
+    const txt = versus ? 'P1  A D move  W jump  S shoot      P2  ← → move  ↑ jump  ↓ shoot' : 'A D  MOVE      W  JUMP      S  SHOOT (HOLD, RELEASE)';
+    c.add([g, comic(this, 0, 1, txt, versus ? 19 : 22, '#FFF5E7', 0)]);
+    this.hint = c;
   }
 
   openPause(): void {
@@ -89,30 +100,25 @@ export class MatchScene extends Phaser.Scene {
     this.scene.launch('Pause');
   }
 
-  rematch(): void {
-    this.scene.restart();
-  }
+  rematch(): void { this.scene.restart(); }
 
   private readInput(idx: 0 | 1): Input {
     const k = this.keys;
     const solo = matchSetup.mode !== 'versus';
     if (idx === 0) {
       const t = this.touch.state;
-      const both = solo;
       return {
-        left: k.a.isDown || (both && k.left.isDown) || t.left,
-        right: k.d.isDown || (both && k.right.isDown) || t.right,
-        jump: k.w.isDown || (both && (k.up.isDown || k.space.isDown)) || t.jump,
-        shoot: k.s.isDown || (both && k.down.isDown) || t.shoot,
+        left: k.a.isDown || (solo && k.left.isDown) || t.left,
+        right: k.d.isDown || (solo && k.right.isDown) || t.right,
+        jump: k.w.isDown || (solo && (k.up.isDown || k.space.isDown)) || t.jump,
+        shoot: k.s.isDown || (solo && k.down.isDown) || t.shoot,
       };
     }
     return { left: k.left.isDown, right: k.right.isDown, jump: k.up.isDown, shoot: k.down.isDown };
   }
 
-  private lastNow = 0;
-
   update(): void {
-    // real elapsed time (Phaser's smoothed delta under-reports on slow devices)
+    // fixed-step simulation driven by real elapsed time
     const now = performance.now();
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 1 / 60;
     this.lastNow = now;
@@ -120,8 +126,9 @@ export class MatchScene extends Phaser.Scene {
     const reduced = getSettings().reducedMotion;
     if (this.hitstop > 0) this.hitstop -= dt;
     else {
-      if (this.slowmo > 0) { this.slowmo -= dt; this.timeScale = reduced ? 1 : MATCH.finalSlowMo; } else this.timeScale = 1;
-      this.acc += dt * this.timeScale;
+      let scale = 1;
+      if (this.slowmo > 0) { this.slowmo -= dt; scale = reduced ? 1 : MATCH.finalSlowMo; }
+      this.acc += dt * scale * ((window as any).__cc?.timeScale ?? 1);
       let steps = 0;
       while (this.acc >= SIM.dt && steps < SIM.maxStepsPerFrame) {
         const i0 = this.readInput(0);
@@ -139,41 +146,35 @@ export class MatchScene extends Phaser.Scene {
 
   private render(dt: number): void {
     const w = this.world;
-    const time = this.time.now / 1000;
-    this.court.update(dt, time, getSettings().reducedMotion);
+    this.court.update(this.time.now / 1000, getSettings().reducedMotion);
     for (const v of this.views) v.update(dt);
     this.fx.update(dt);
-
-    // squeaks on hard direction changes
     for (const p of w.players) {
-      if (p.grounded && Math.abs(p.vx) > 120 && Math.sign(p.vx) !== Math.sign(this.lastVx[p.idx]) && this.lastVx[p.idx] !== 0) Sound.play('squeak');
+      if (p.grounded && Math.abs(p.vx) > 150 && Math.sign(p.vx) !== Math.sign(this.lastVx[p.idx]) && this.lastVx[p.idx] !== 0) Sound.play('squeak');
       this.lastVx[p.idx] = p.vx;
     }
-
-    // ball
+    // the one and only basketball
     const b = w.ball;
     let bx = b.x, by = b.y, visible = true;
     if (b.owner >= 0) {
-      const v = this.views[b.owner];
-      const o = w.players[b.owner as 0 | 1];
-      if (v.bakedBall || o.dead) visible = false;
-      else { const hp = v.heldBallPos(); bx = hp.x; by = hp.y; }
+      const pos = this.views[b.owner].ballPos;
+      if (pos) { bx = pos.x; by = pos.y; } else visible = false;
     }
     this.ball.setVisible(visible).setPosition(bx, by);
-    if (b.owner < 0) this.ball.rotation += (b.vx / 13) * dt;
+    if (b.owner < 0) this.ball.rotation += (b.vx / BALL.radius) * dt;
+    else this.ball.rotation += dt * 4 * w.players[b.owner as 0 | 1].facing;
     this.ballTrail.clear();
     if (b.state === 'flight' || (b.state === 'scored' && this.trail.length)) {
       this.trail.push({ x: bx, y: by });
-      if (this.trail.length > 14) this.trail.shift();
-      const col = b.perfect ? 0xf3bf50 : 0xf5e6cb;
+      if (this.trail.length > 9) this.trail.shift();
+      const col = b.perfect ? 0x83e96c : 0xfff5e7;
       for (let i = 1; i < this.trail.length; i++) {
         const a = i / this.trail.length;
-        this.ballTrail.lineStyle(a * (b.perfect ? 16 : 9), col, a * (b.perfect ? 0.7 : 0.3));
+        this.ballTrail.lineStyle(a * (b.perfect ? 12 : 7), col, a * (b.perfect ? 0.6 : 0.25));
         this.ballTrail.lineBetween(this.trail[i - 1].x, this.trail[i - 1].y, this.trail[i].x, this.trail[i].y);
       }
     } else this.trail = [];
-    this.ballArrow.setVisible(visible && by < -14).setX(Phaser.Math.Clamp(bx, 20, 1260));
-    this.hud.update(bx, by);
+    this.ballArrow.setVisible(visible && by < -12).setX(Phaser.Math.Clamp(bx, 20, VIEW.w - 20));
   }
 
   // ------------------------------------------------------------ events -> feedback
@@ -183,8 +184,8 @@ export class MatchScene extends Phaser.Scene {
       this.tutorial?.onEvent(e);
       const p = typeof e.player === 'number' ? this.world.players[e.player] : null;
       switch (e.type) {
-        case 'jump': Sound.play('jump'); if (p) this.fx.dust(p.x, p.y, 0.4); break;
-        case 'land': Sound.play('land', (e.speed as number) / 900); if (p) this.fx.dust(p.x, p.y, (e.speed as number) > 900 ? 0.7 : 0.45); break;
+        case 'jump': Sound.play('jump'); break;
+        case 'land': Sound.play('land', (e.speed as number) / 900); if (p && (e.speed as number) > 700) this.fx.dust(p.x, p.y, 0.6); break;
         case 'floor': case 'wall': Sound.play('bounce', (e.impact as number) / 600); break;
         case 'rim': Sound.play('rim', (e.impact as number) / 700); break;
         case 'board': Sound.play('board', (e.impact as number) / 700); break;
@@ -192,55 +193,46 @@ export class MatchScene extends Phaser.Scene {
           Sound.play('shot');
           if (e.perfect && p) {
             Sound.play('perfect');
-            this.fx.callout('PERFECT!', p.x, p.y - 170, '#F3BF50', 34, -4);
+            this.fx.perfectRing(this.world.ball.x, this.world.ball.y);
+            this.fx.callout('PERFECT', p.x, p.y - 210, '#83E96C', 34, -4);
           }
           break;
         case 'swipe': Sound.play('swipe'); break;
         case 'steal':
           Sound.play('steal');
-          this.fx.callout('STOLEN!', e.x as number, (e.y as number) - 70, '#C9E52A', 46);
-          this.fx.burst('star_big', e.x as number, e.y as number, 0.8);
+          this.fx.callout('STEAL!', e.x as number, (e.y as number) - 120, '#CBE739', 40);
           break;
         case 'block':
           Sound.play('block');
-          this.fx.callout(e.stuff ? 'STUFFED!' : 'BLOCKED!', e.x as number, (e.y as number) - 40, '#DB247D', 58, 6);
-          this.fx.burst('burst_pow', e.x as number, e.y as number, 0.7);
-          this.fx.shake(5);
-          this.hitstop = 0.05;
+          this.fx.callout(e.stuff ? 'STUFFED!' : 'BLOCK!', e.x as number, (e.y as number) - 50, '#FFD04A', 48, 5);
+          this.fx.burst(e.x as number, e.y as number, 0.7);
+          this.hitstop = 0.04;
           break;
         case 'dunkStart': Sound.play('jump'); break;
         case 'slam':
           Sound.play('slam');
-          this.hitstop = getSettings().reducedMotion ? 0 : 0.08;
-          this.fx.shake(11, 200);
-          this.fx.burst('rim_burst', e.x as number, (e.y as number) + 4, 0.8);
-          this.fx.burst('burst_pow', e.x as number, (e.y as number) - 20, 1.0);
+          this.hitstop = getSettings().reducedMotion ? 0 : 0.07;
+          this.fx.shake(8, 160);
+          this.fx.burst(e.x as number, (e.y as number) - 6, 1.1);
           break;
         case 'score': this.onScore(e); break;
         case 'collapseStart': Sound.play('crack'); break;
         case 'collapse':
           Sound.play('collapse');
-          this.fx.collapse(e.x0 as number, e.x1 as number, e.y as number);
+          this.fx.shatter(e.x0 as number, e.x1 as number, e.y as number);
           break;
         case 'pad':
           Sound.play('pad');
-          this.fx.burst('burst_crown', e.x as number, (e.y as number) - 20, 0.5);
-          this.fx.callout('RESCUE PAD!', e.x as number, (e.y as number) - 70, '#7FE6FF', 30, 0);
+          this.fx.callout('STEPPING PAD', e.x as number, (e.y as number) - 60, '#FFD04A', 26, 0);
           break;
-        case 'falling':
-          Sound.play('fall');
-          if (p) this.fx.burst('exclaim', p.x, p.y - 130, 0.6);
-          break;
-        case 'fall': Sound.play('groan', 0.5); break;
-        case 'respawn':
-          Sound.play('respawn');
-          if (p) this.fx.burst('burst_crown', p.x, 400, 0.45);
-          break;
-        case 'ready': this.showBanner('READY', '#F5E6CB'); Sound.play('count'); break;
-        case 'matchStart': this.showBanner('READY', '#F5E6CB'); Sound.play('count'); this.hud.setScore([0, 0]); break;
-        case 'go': this.showBanner('GO!', '#C9E52A', 500); Sound.play('go'); break;
-        case 'ballOut': Sound.play('whistle'); this.fx.callout('OUT!', 640, 300, '#F5E6CB', 40, 0); break;
-        case 'shotClock': Sound.play('whistle'); this.fx.callout('SHOT CLOCK!', 640, 300, '#FF7849', 44, 0); break;
+        case 'falling': Sound.play('fall'); break;
+        case 'fall': Sound.play('groan', 0.35); break;
+        case 'respawn': Sound.play('respawn'); break;
+        case 'ready': this.showBanner('READY', '#FFF5E7'); Sound.play('count'); break;
+        case 'matchStart': this.showBanner('READY', '#FFF5E7'); Sound.play('count'); this.hud.setScore([0, 0]); break;
+        case 'go': this.showBanner('GO!', '#CBE739', 420); Sound.play('go'); break;
+        case 'ballOut': Sound.play('whistle'); break;
+        case 'shotClock': Sound.play('whistle'); this.fx.callout('SHOT CLOCK', VIEW.w / 2, 200, '#FFD04A', 36, 0); break;
         case 'ballReset': Sound.play('whistle'); break;
         case 'matchOver': this.onMatchOver(); break;
       }
@@ -252,19 +244,14 @@ export class MatchScene extends Phaser.Scene {
     const h = this.court.hoopCenter(side);
     this.hud.setScore(e.score as [number, number], e.player as 0 | 1);
     this.court.swishNet(side, !!e.dunk);
-    if (e.swish) Sound.play('swish'); else { Sound.play('swish'); }
-    Sound.play('cheer', e.dunk || e.perfect ? 1 : 0.7);
-    this.fx.crowd(!!(e.dunk || e.final));
-    const txt = e.dunk ? 'SLAM!' : e.perfect && e.swish ? 'SPLASH!' : e.swish ? 'SWISH!' : 'BUCKET!';
-    const col = e.dunk ? '#FF7849' : e.perfect ? '#F3BF50' : '#F5E6CB';
-    this.fx.callout(txt, h.x + (side === 'left' ? 120 : -120), h.y - 60, col, e.dunk ? 76 : 64, side === 'left' ? -8 : 8);
-    if (e.perfect) this.fx.burst('burst_crown', h.x, h.y + 20, 0.7);
-    const mx = Math.max(...(e.score as number[]));
-    Sound.setIntensity(mx / MATCH.pointsToWin);
-    if (e.final) {
-      this.slowmo = MATCH.finalSlowMoTime;
-      this.fx.shake(8, 300);
-    }
+    Sound.play('swish');
+    if (e.dunk || e.final) Sound.play('cheer', 0.6);
+    const txt = e.dunk ? 'DUNK!' : e.perfect && e.swish ? 'PERFECT SWISH!' : e.swish ? 'SWISH!' : 'BUCKET!';
+    const col = e.dunk ? '#FF782D' : e.perfect ? '#83E96C' : '#FFF5E7';
+    this.fx.callout(txt, h.x + (side === 'left' ? 150 : -150), h.y - 80, col, e.dunk ? 56 : 46, side === 'left' ? -6 : 6);
+    if (this.hint) { const hint = this.hint; this.hint = undefined; this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() }); }
+    Sound.setIntensity(Math.max(...(e.score as number[])) / MATCH.pointsToWin);
+    if (e.final) this.slowmo = MATCH.finalSlowMoTime;
   }
 
   private onMatchOver(): void {
@@ -272,11 +259,10 @@ export class MatchScene extends Phaser.Scene {
     const human = matchSetup.mode !== 'cpu' || w.winner === 0;
     Sound.play(human ? 'victory' : 'defeat');
     Sound.setIntensity(0);
-    const wp = w.players[w.winner as 0 | 1];
-    this.fx.confetti(wp.x, wp.y - 120);
+    setSettings({ matchesPlayed: (getSettings().matchesPlayed ?? 0) + 1 });
     if (this.resultsShown) return;
     this.resultsShown = true;
-    this.time.delayedCall(1300, () => {
+    this.time.delayedCall(1100, () => {
       this.scene.launch('Results', {
         winner: w.winner, score: [...w.score], chars: [...matchSetup.chars],
         stats: w.players.map((p) => ({ ...p.stats })), mode: matchSetup.mode,
@@ -284,12 +270,12 @@ export class MatchScene extends Phaser.Scene {
     });
   }
 
-  showBanner(text: string, color: string, ms = 650): void {
+  showBanner(text: string, color: string, ms = 600): void {
     const b = this.banner;
     this.tweens.killTweensOf(b);
-    b.setText(text).setColor(color).setVisible(true).setAlpha(1).setScale(0.4).setAngle(-4);
-    this.tweens.add({ targets: b, scale: 1, duration: 180, ease: 'Back.out' });
-    this.tweens.add({ targets: b, alpha: 0, delay: ms, duration: 220, onComplete: () => b.setVisible(false) });
+    b.setText(text).setColor(color).setVisible(true).setAlpha(1).setScale(0.5).setAngle(-3);
+    this.tweens.add({ targets: b, scale: 1, duration: 160, ease: 'Back.out' });
+    this.tweens.add({ targets: b, alpha: 0, delay: ms, duration: 200, onComplete: () => b.setVisible(false) });
   }
 }
 

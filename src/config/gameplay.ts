@@ -12,40 +12,46 @@ export const SIM = {
 };
 
 export const COURT = {
-  floorY: 440,
-  platformThickness: 34,
-  permanentWidth: 176,
+  /** walkable surface of every platform */
+  floorY: 540,
+  platformThickness: 40,
+  /** permanent end platforms reach the screen edges; 160 + 10 x 96 + 160 = 1280 */
+  permanentWidth: 160,
   destructibleCount: 10,
+  tileWidth: 96,
   /** y below which anything is considered fallen out of the arena */
-  killY: 790,
+  killY: 860,
   wallLeft: 0,
   wallRight: 1280,
+  /** players stop at the hoop poles, so nobody can hide behind a backboard */
+  playerWallLeft: 56,
+  playerWallRight: 1224,
   /** Rescue pads appear in the middle of any run of >= this many missing tiles */
   rescueRunLength: 3,
   rescuePadWidth: 74,
-  rescuePadDrop: 22,
+  rescuePadDrop: 30,
   /**
-   * Design change from the brief: scoring from an indestructible surface
-   * (the pads under the hoops) breaks the nearest intact tile instead of
-   * nothing, otherwise standing under the hoop forever switches the core
-   * mechanic off. Set false to restore the brief's original rule.
+   * If true, a basket released from an indestructible surface (the end
+   * platforms under the hoops, or a rescue pad) breaks the nearest intact
+   * tile. The V2 brief asks for the original rule - such baskets break
+   * nothing - so this is off.
    */
-  permanentShotBreaksNearest: true,
+  permanentShotBreaksNearest: false,
 };
 
 export const PLAYER = {
-  width: 44,
-  height: 112,
-  runSpeed: 340,
+  width: 46,
+  height: 124,
+  runSpeed: 370,
   ballSpeedMult: 0.93,
-  groundAccel: 2900,
-  groundDecel: 3600,
-  airAccel: 1700,
-  airDecel: 700,
-  gravity: 2300,
-  fallGravityMult: 1.18,
-  maxFall: 1400,
-  jumpVel: 860,
+  groundAccel: 3400,
+  groundDecel: 4200,
+  airAccel: 2000,
+  airDecel: 900,
+  gravity: 2450,
+  fallGravityMult: 1.15,
+  maxFall: 1500,
+  jumpVel: 920,
   jumpCutMult: 0.5,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
@@ -56,7 +62,7 @@ export const PLAYER = {
 };
 
 export const BALL = {
-  radius: 13,
+  radius: 14,
   gravity: 1900,
   restitutionFloor: 0.62,
   restitutionRim: 0.5,

@@ -10,13 +10,14 @@ export interface Settings {
   reducedMotion: boolean;
   tutorialDone: boolean;
   difficulty: Difficulty;
+  matchesPlayed: number;
 }
 
 const KEY = 'courtcollapse.settings.v1';
 const DEFAULTS: Settings = {
   master: 0.8, music: 0.55, sfx: 0.9, muted: false, shake: true,
   reducedMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
-  tutorialDone: false, difficulty: 'normal',
+  tutorialDone: false, difficulty: 'normal', matchesPlayed: 0,
 };
 
 let cache: Settings | null = null;

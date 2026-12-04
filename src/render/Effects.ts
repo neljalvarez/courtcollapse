@@ -2,112 +2,93 @@ import Phaser from 'phaser';
 import { DEPTH } from './CourtView';
 import { comic } from '../ui/ui';
 import { getSettings } from '../util/settings';
+import { ART } from './scale';
+import { TILE } from '../art/svgArt';
 
-interface Chunk { o: Phaser.GameObjects.Image; vx: number; vy: number; va: number; life: number; }
+interface Body { o: Phaser.GameObjects.GameObject & { x: number; y: number; rotation: number; setVisible(v: boolean): unknown; destroy(): void }; vx: number; vy: number; va: number; life: number; }
 
-/** Pooled comic effects: debris, dust, bursts, callout text, confetti, shake. */
+const OL = 0x252330;
+
+/** Restrained, event-driven effects. Nothing here runs unless something happened. */
 export class Effects {
-  private chunks: Chunk[] = [];
-  private pool: Phaser.GameObjects.Image[] = [];
+  private bodies: Body[] = [];
   private calloutCooldown = 0;
 
   constructor(private scene: Phaser.Scene) {}
 
-  private img(frame: string): Phaser.GameObjects.Image {
-    const o = this.pool.pop() ?? this.scene.add.image(0, 0, 'atlas', frame);
-    o.setFrame(frame).setVisible(true).setAlpha(1).setScale(1).setAngle(0).setDepth(DEPTH.debris).clearTint();
-    return o;
-  }
-  private release(o: Phaser.GameObjects.Image): void { o.setVisible(false); this.pool.push(o); }
-
   get reduced(): boolean { return getSettings().reducedMotion; }
 
-  shake(intensity: number, ms = 160): void {
+  shake(intensity: number, ms = 140): void {
     const s = getSettings();
     if (!s.shake || s.reducedMotion) return;
     this.scene.cameras.main.shake(ms, intensity / 1000);
   }
 
-  /** A tile breaking apart: chunks fall into the void, dust rolls out. */
-  collapse(x0: number, x1: number, y: number): void {
-    const frames = ['debris_a', 'debris_b', 'debris_c', 'debris_d', 'debris_e', 'rock_big'];
-    const n = this.reduced ? 4 : 9;
-    for (let i = 0; i < n; i++) {
-      const o = this.img(frames[i % frames.length]);
-      const x = x0 + ((i + 0.5) / n) * (x1 - x0);
-      o.setPosition(x, y + 10).setScale(Phaser.Math.FloatBetween(0.55, 1.0));
-      this.chunks.push({ o, vx: Phaser.Math.Between(-120, 120), vy: Phaser.Math.Between(-260, -40), va: Phaser.Math.Between(-300, 300), life: 2.2 });
+  /** A tile breaking: it splits into shards with the tile's own colours that fall out of view. */
+  shatter(x0: number, x1: number, y: number): void {
+    const w = x1 - x0, top = y - TILE.floorAt, h = TILE.h - 8;
+    const cuts = [0, 0.27, 0.52, 0.76, 1].map((c, i) => x0 + c * w + (i > 0 && i < 4 ? Phaser.Math.Between(-6, 6) : 0));
+    for (let i = 0; i < 4; i++) {
+      const a = cuts[i], b = cuts[i + 1];
+      const jag = Phaser.Math.Between(-5, 5);
+      const pts = [
+        { x: a, y: top }, { x: b, y: top }, { x: b + jag, y: top + h * 0.5 }, { x: b, y: top + h }, { x: a, y: top + h }, { x: a - jag, y: top + h * 0.5 },
+      ];
+      const cx = (a + b) / 2, cy = top + h / 2;
+      const g = this.scene.add.graphics({ x: cx, y: cy }).setDepth(DEPTH.debris);
+      const rel = pts.map((p) => new Phaser.Math.Vector2(p.x - cx, p.y - cy));
+      g.fillStyle(0xd8c7ae, 1).fillPoints(rel, true);
+      g.fillStyle(0xe7dac4, 1).fillRect(a - cx + 1, top - cy + 1, b - a - 2, 18);
+      g.fillStyle(0xa99a88, 1).fillRect(a - cx + 2, top + h - 12 - cy, b - a - 4, 10);
+      g.lineStyle(3, OL, 1).strokePoints(rel, true);
+      this.bodies.push({ o: g, vx: (cx - (x0 + w / 2)) * 3 + Phaser.Math.Between(-40, 40), vy: Phaser.Math.Between(-220, -60), va: Phaser.Math.FloatBetween(-4, 4), life: 2 });
     }
-    this.sprite('crumble', (x0 + x1) / 2, y + 6, 0.9, 380, DEPTH.fx);
-    this.sprite('dust_big', (x0 + x1) / 2 - 20, y - 8, 1.0, 650, DEPTH.fx, -30);
-    this.sprite('dust_small', (x0 + x1) / 2 + 40, y - 4, 0.9, 600, DEPTH.fx, 40);
-    this.shake(6, 220);
-  }
-
-  dust(x: number, y: number, scale = 0.5): void {
-    if (this.reduced && scale < 0.6) return;
-    this.sprite('dust_small', x, y - 10, scale, 380, DEPTH.fx, Phaser.Math.Between(-20, 20));
-  }
-
-  /** short-lived sprite that pops, drifts and fades */
-  sprite(frame: string, x: number, y: number, scale: number, ms: number, depth: number, drift = 0): void {
-    const o = this.img(frame).setPosition(x, y).setScale(scale * 0.4).setDepth(depth);
-    this.scene.tweens.add({ targets: o, scale, duration: Math.min(140, ms * 0.3), ease: 'Back.out' });
-    this.scene.tweens.add({ targets: o, alpha: 0, x: x + drift, y: y - 10, delay: ms * 0.45, duration: ms * 0.55, onComplete: () => this.release(o) });
-  }
-
-  burst(frame: string, x: number, y: number, scale = 1): void {
-    const o = this.img(frame).setPosition(x, y).setDepth(DEPTH.fx).setScale(0.2).setAngle(Phaser.Math.Between(-15, 15));
-    this.scene.tweens.add({ targets: o, scale, duration: 140, ease: 'Back.out' });
-    this.scene.tweens.add({ targets: o, alpha: 0, scale: scale * 1.15, delay: 260, duration: 260, onComplete: () => this.release(o) });
-  }
-
-  /** Big comic word: SWISH! BLOCKED! etc. */
-  callout(text: string, x: number, y: number, color: string, size = 54, angle = -6): void {
-    if (this.calloutCooldown > 0 && size < 60) return;
-    this.calloutCooldown = 0.25;
-    const t = comic(this.scene, x, y, text, size, color, 10).setDepth(DEPTH.fx + 2).setAngle(angle).setScale(0.3);
-    const yUp = this.reduced ? y : y - 40;
-    this.scene.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
-    this.scene.tweens.add({ targets: t, y: yUp, alpha: 0, delay: 650, duration: 380, onComplete: () => t.destroy() });
-  }
-
-  /** crowd silhouettes pop up from the bottom corners */
-  crowd(big: boolean): void {
-    const frames = ['crowd_a', 'crowd_b', 'crowd_c'];
-    const n = big ? 3 : 2;
-    const H = this.scene.scale.height, W = this.scene.scale.width;
-    for (let i = 0; i < n; i++) {
-      const left = i % 2 === 0;
-      const x = left ? 90 + i * 60 : W - 90 - i * 60;
-      const o = this.img(frames[(i + (big ? 1 : 0)) % 3]).setDepth(DEPTH.fx - 1).setScale(1.1).setFlipX(!left).setPosition(x, H + 70);
-      this.scene.tweens.add({ targets: o, y: H - 40, duration: 220, delay: i * 60, ease: 'Back.out', yoyo: true, hold: big ? 900 : 550, onComplete: () => { o.setFlipX(false); this.release(o); } });
+    // the support falls too
+    const sup = this.scene.add.image(x0, y + TILE.h - TILE.floorAt - 8, 'tile_support').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.debris - 1);
+    this.bodies.push({ o: sup, vx: 0, vy: 40, va: Phaser.Math.FloatBetween(-0.8, 0.8), life: 2 });
+    for (let i = 0; i < (this.reduced ? 3 : 6); i++) {
+      const c = this.scene.add.rectangle(x0 + Math.random() * w, y + 4, 7, 7, 0xd8c7ae).setStrokeStyle(2, OL).setDepth(DEPTH.debris);
+      this.bodies.push({ o: c, vx: Phaser.Math.Between(-160, 160), vy: Phaser.Math.Between(-300, -120), va: Phaser.Math.FloatBetween(-8, 8), life: 1.6 });
     }
+    this.dust(x0 + w * 0.25, y, 0.9);
+    this.dust(x0 + w * 0.75, y, 0.9);
+    this.shake(5, 160);
   }
 
-  confetti(x: number, y: number): void {
-    if (this.reduced) return;
-    const cols = [0x16b8b3, 0xdb247d, 0xc9e52a, 0xf3bf50, 0xff7849];
-    for (let i = 0; i < 60; i++) {
-      const r = this.scene.add.rectangle(x, y, 8, 14, cols[i % cols.length]).setDepth(DEPTH.fx + 1).setAngle(Phaser.Math.Between(0, 360));
-      const vx = Phaser.Math.Between(-420, 420), vy = Phaser.Math.Between(-760, -260);
-      this.scene.tweens.addCounter({
-        from: 0, to: 1, duration: 1800,
-        onUpdate: (tw) => {
-          const t = tw.getValue()! * 1.8;
-          r.x = x + vx * t; r.y = y + vy * t + 700 * t * t; r.angle += 9; r.alpha = 1 - tw.getValue()!;
-        },
-        onComplete: () => r.destroy(),
-      });
-    }
+  dust(x: number, y: number, scale = 0.6): void {
+    if (this.reduced && scale < 0.7) return;
+    const o = this.scene.add.image(x, y - 10, 'dust').setScale(ART * scale * 0.5).setDepth(DEPTH.fx);
+    this.scene.tweens.add({ targets: o, scale: ART * scale, alpha: 0, y: y - 22, duration: 380, ease: 'Quad.out', onComplete: () => o.destroy() });
+  }
+
+  burst(x: number, y: number, scale = 1): void {
+    const o = this.scene.add.image(x, y, 'burst').setScale(ART * scale * 0.3).setDepth(DEPTH.fx).setAngle(Phaser.Math.Between(-20, 20));
+    this.scene.tweens.add({ targets: o, scale: ART * scale, duration: 110, ease: 'Back.out' });
+    this.scene.tweens.add({ targets: o, alpha: 0, delay: 170, duration: 180, onComplete: () => o.destroy() });
+  }
+
+  /** small green ring at a perfect release */
+  perfectRing(x: number, y: number): void {
+    const r = this.scene.add.circle(x, y, 10).setStrokeStyle(5, 0x83e96c).setDepth(DEPTH.fx);
+    this.scene.tweens.add({ targets: r, radius: 34, alpha: 0, duration: 300, onComplete: () => r.destroy() });
+  }
+
+  /** Short feedback word: PERFECT, BLOCK, DUNK... */
+  callout(text: string, x: number, y: number, color: string, size = 40, angle = -5): void {
+    if (this.calloutCooldown > 0 && size < 50) return;
+    this.calloutCooldown = 0.2;
+    x = Phaser.Math.Clamp(x, 120, 1160);
+    const t = comic(this.scene, x, y, text, size, color, 7).setDepth(DEPTH.fx + 2).setAngle(angle).setScale(0.4);
+    this.scene.tweens.add({ targets: t, scale: 1, duration: 130, ease: 'Back.out' });
+    this.scene.tweens.add({ targets: t, y: this.reduced ? y : y - 24, alpha: 0, delay: 520, duration: 260, onComplete: () => t.destroy() });
   }
 
   update(dt: number): void {
     this.calloutCooldown = Math.max(0, this.calloutCooldown - dt);
-    for (let i = this.chunks.length - 1; i >= 0; i--) {
-      const c = this.chunks[i];
-      c.vy += 1500 * dt; c.o.x += c.vx * dt; c.o.y += c.vy * dt; c.o.angle += c.va * dt; c.life -= dt;
-      if (c.life <= 0 || c.o.y > 820) { this.release(c.o); this.chunks.splice(i, 1); }
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      const b = this.bodies[i];
+      b.vy += 1700 * dt; b.o.x += b.vx * dt; b.o.y += b.vy * dt; b.o.rotation += b.va * dt; b.life -= dt;
+      if (b.life <= 0 || b.o.y > 800) { b.o.destroy(); this.bodies.splice(i, 1); }
     }
   }
 }

@@ -1,152 +1,105 @@
 import Phaser from 'phaser';
-import { CourtDef, HOOPS } from '../config/courts';
-import { COURT, MATCH } from '../config/gameplay';
+import { HOOPS } from '../config/courts';
+import { COURT, MATCH, VIEW } from '../config/gameplay';
 import { Platform, World } from '../sim/World';
-import { PAL } from '../ui/ui';
+import { TILE } from '../art/svgArt';
+import { ART, RS } from './scale';
+import { comic } from '../ui/ui';
 
-export const DEPTH = { void: 0, city: 1, bg: 2, rainBack: 3, platform: 10, crack: 11, debris: 12, shadow: 15, player: 20, ball: 25, net: 30, fx: 40, rain: 45, hud: 100 };
+export const DEPTH = { bg: 0, hoopBack: 2, support: 8, platform: 10, crack: 11, debris: 12, shadow: 15, player: 20, ball: 25, net: 29, rim: 30, fx: 40, hud: 100 };
 
-interface TileView {
+interface PlatformView {
   root: Phaser.GameObjects.Container;
-  slab: Phaser.GameObjects.NineSlice | Phaser.GameObjects.Image;
-  crack: Phaser.GameObjects.Image;
-  flash: Phaser.GameObjects.Rectangle;
+  slab: Phaser.GameObjects.Image;
+  lines?: Phaser.GameObjects.Image;
+  crack?: Phaser.GameObjects.Image;
+  flash?: Phaser.GameObjects.Rectangle;
   pl: Platform;
-  baseX: number; baseY: number;
 }
 
-/** Backdrop, procedural void, platforms and hoop overlays. */
+/**
+ * The court is built from ONE modular system: every middle tile is the same
+ * 96-unit slab drawn at the same height, its support hangs under it, and its
+ * slice of the court markings is a cropped strip of one shared markings
+ * texture - so lines, slab and support all disappear together.
+ */
 export class CourtView {
-  tiles = new Map<number, TileView>();
+  views = new Map<number, PlatformView>();
   nets: Record<'left' | 'right', Phaser.GameObjects.Image>;
-  private rain?: Phaser.GameObjects.Graphics;
-  private drops: { x: number; y: number; v: number; l: number }[] = [];
+  rims: Record<'left' | 'right', Phaser.GameObjects.Image>;
 
-  constructor(private scene: Phaser.Scene, private court: CourtDef, private world: World) {
-    const { width: W, height: H } = scene.scale;
-    // void under the court: a long drop down to the city, drawn procedurally
-    const g = scene.make.graphics({}, false);
-    g.fillGradientStyle(court.voidTop, court.voidTop, court.voidBottom, court.voidBottom, 1);
-    g.fillRect(0, 300, W, H - 300);
-    g.fillStyle(court.voidTop, 1).fillRect(0, 0, W, 300);
-    const rng = new Phaser.Math.RandomDataGenerator(['court']);
-    const shade = (c: number, k: number) => Phaser.Display.Color.IntegerToColor(c).darken(k).color;
-    const layers = [
-      { top: [395, 455], w: [50, 110], col: shade(court.voidTop, 18), lit: 0.35 },
-      { top: [470, 560], w: [70, 150], col: shade(court.voidTop, 35), lit: 0.55 },
-      { top: [590, 660], w: [90, 190], col: shade(court.voidBottom, 10), lit: 0.75 },
-    ];
-    const city = g;
-    for (const L of layers) {
-      let x = -20;
-      while (x < W + 20) {
-        const bw = rng.between(L.w[0], L.w[1]);
-        const top = rng.between(L.top[0], L.top[1]);
-        city.fillStyle(L.col, 1).fillRect(x, top, bw - 4, H - top);
-        if (rng.frac() < 0.3) city.fillRect(x + bw * 0.3, top - 14, bw * 0.25, 14);
-        for (let wy = top + 10; wy < H; wy += 16) for (let wx = x + 8; wx < x + bw - 12; wx += 14) {
-          if (rng.frac() < 0.22) city.fillStyle(court.cityLight, L.lit * rng.realInRange(0.3, 1)).fillRect(wx, wy, 5, 7);
-        }
-        x += bw;
-      }
-    }
-    // atmospheric fog so the drop fades into the backdrop
-    const fog = g;
-    fog.fillGradientStyle(court.voidTop, court.voidTop, court.voidTop, court.voidTop, 0.95, 0.95, 0, 0);
-    fog.fillRect(0, 370, W, 140);
-    fog.fillGradientStyle(court.voidBottom, court.voidBottom, court.voidBottom, court.voidBottom, 0, 0, 0.7, 0.7);
-    fog.fillRect(0, 560, W, 160);
-    // bake the whole static void into one texture so it costs a single draw per frame
-    const rt = scene.add.renderTexture(0, 0, W, H).setOrigin(0, 0).setDepth(DEPTH.void);
-    rt.draw(g);
-    g.destroy();
-
-    scene.add.image(0, 0, court.bg).setOrigin(0, 0).setDepth(DEPTH.bg);
-    // dark lip where the backdrop ends so the court reads as floating over a drop
-    scene.add.rectangle(0, 372, W, 6, 0x000000, 0.45).setOrigin(0, 0).setDepth(DEPTH.bg);
-
-    // hoop net overlays drawn in front of the ball
-    this.nets = {
-      left: scene.add.image(102.6, 241.9, court.netLeft).setOrigin(0, 0).setDepth(DEPTH.net),
-      right: scene.add.image(1110.8, 241.9, court.netRight).setOrigin(0, 0).setDepth(DEPTH.net),
-    };
-    for (const n of Object.values(this.nets)) n.setOrigin(0.5, 0).setX(n.x + n.width / 2);
-
+  constructor(private scene: Phaser.Scene, private world: World) {
+    scene.add.image(0, 0, 'bg_rooftop').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.bg);
+    comic(scene, VIEW.w / 2, 505, 'COURT COLLAPSE', 44, '#6A6D92', 0).setAlpha(0.45).setAngle(-4).setDepth(DEPTH.bg).setShadow(0, 0, '#000', 0);
+    scene.add.image(0, 0, 'hoop_back_left').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack);
+    scene.add.image(VIEW.w - 200, 0, 'hoop_back_right').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack);
+    const net = (side: 'left' | 'right') => scene.add.image(HOOPS[side].cx, HOOPS[side].rimY + 2, 'net').setOrigin(0.5, 0.08).setScale(ART).setDepth(DEPTH.net);
+    const rim = (side: 'left' | 'right') => scene.add.image(HOOPS[side].cx, HOOPS[side].rimY, 'rim_front').setOrigin(0.5, 6 / 22).setScale(ART).setDepth(DEPTH.rim);
+    this.nets = { left: net('left'), right: net('right') };
+    this.rims = { left: rim('left'), right: rim('right') };
     for (const pl of world.platforms) this.addPlatform(pl);
-
-    if (court.rain) {
-      this.rain = scene.add.graphics().setDepth(DEPTH.rain);
-      for (let i = 0; i < 140; i++) this.drops.push({ x: Math.random() * W, y: Math.random() * H, v: 700 + Math.random() * 500, l: 10 + Math.random() * 16 });
-    }
   }
 
   addPlatform(pl: Platform): void {
     const s = this.scene;
     const w = pl.x1 - pl.x0;
-    const root = s.add.container(pl.x0, pl.y).setDepth(DEPTH.platform);
-    let slab: Phaser.GameObjects.NineSlice | Phaser.GameObjects.Image;
-    const parts: Phaser.GameObjects.GameObject[] = [];
+    const root = s.add.container(pl.x0, pl.y).setDepth(pl.kind === 'pad' ? DEPTH.platform - 1 : DEPTH.platform);
+    const v: PlatformView = { root, slab: null as unknown as Phaser.GameObjects.Image, pl };
     if (pl.kind === 'tile') {
-      const beam = s.add.image(w / 2, 34, 'atlas', 'beam_small').setOrigin(0.5, 0).setScale(0.9);
-      parts.push(beam);
-      slab = s.add.nineslice(0, -3, 'atlas', 'platform_edge', w + 1, 40, 16, 16, 0, 0).setOrigin(0, 0);
+      const support = s.add.image(0, TILE.h - TILE.floorAt - 8, 'tile_support').setOrigin(0, 0).setScale(ART);
+      v.slab = s.add.image(0, -TILE.floorAt, `tile_${pl.index % 3}`).setOrigin(0, 0).setScale(ART);
+      root.add([support, v.slab]);
     } else if (pl.kind === 'permanent') {
-      const beam = s.add.image(w / 2, 36, 'atlas', 'beam_x').setOrigin(0.5, 0);
-      parts.push(beam);
-      slab = s.add.nineslice(0, -3, 'atlas', 'platform_hazard', w, 46, 14, 14, 0, 0).setOrigin(0, 0);
+      const side = pl.x0 < VIEW.w / 2 ? 'left' : 'right';
+      v.slab = s.add.image(0, -TILE.floorAt, `end_${side}`).setOrigin(0, 0).setScale(ART);
+      root.add(v.slab);
     } else {
-      slab = s.add.image(w / 2, -20, 'atlas', 'pad_crown').setOrigin(0.5, 0).setScale(w / 104 * 1.02);
-      s.tweens.add({ targets: root, y: pl.y + 3, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      root.setScale(0.2).setAlpha(0);
-      s.tweens.add({ targets: root, scale: 1, alpha: 1, duration: 320, ease: 'Back.out' });
+      v.slab = s.add.image(0, -3, 'rescue_pad').setOrigin(0, 0).setScale(ART);
+      root.add(v.slab);
+      root.setScale(0.3).setAlpha(0);
+      s.tweens.add({ targets: root, scale: 1, alpha: 1, duration: 300, ease: 'Back.out' });
     }
-    parts.push(slab);
-    const crack = s.add.image(w / 2, 10, 'atlas', 'crack_1').setVisible(false).setDisplaySize(w * 0.9, 26);
-    const flash = s.add.rectangle(0, -3, w, 40, 0xffffff, 0).setOrigin(0, 0);
-    parts.push(crack, flash);
-    root.add(parts);
-    this.tiles.set(pl.id, { root, slab, crack, flash, pl, baseX: pl.x0, baseY: pl.y });
+    if (pl.kind !== 'pad') {
+      // this platform's slice of the shared court markings
+      v.lines = s.add.image(-pl.x0, -TILE.floorAt, 'court_lines').setOrigin(0, 0).setScale(ART);
+      v.lines.setCrop(pl.x0 * RS, 0, w * RS, TILE.top * RS);
+      root.add(v.lines);
+    }
+    if (pl.kind === 'tile') {
+      v.crack = s.add.image(0, -TILE.floorAt, 'crack_1').setOrigin(0, 0).setScale(ART).setVisible(false);
+      v.flash = s.add.rectangle(2, -TILE.floorAt + 2, w - 4, TILE.h - 4, 0xfff5e7, 0).setOrigin(0, 0);
+      root.add([v.crack, v.flash]);
+    }
+    this.views.set(pl.id, v);
   }
 
-  update(dt: number, time: number, reducedMotion: boolean): void {
+  update(time: number, reducedMotion: boolean): void {
     for (const pl of this.world.platforms) {
-      if (!this.tiles.has(pl.id)) this.addPlatform(pl);
-      const v = this.tiles.get(pl.id)!;
+      if (!this.views.has(pl.id)) this.addPlatform(pl);
+      const v = this.views.get(pl.id)!;
       if (pl.state === 'gone') { if (v.root.visible) v.root.setVisible(false); continue; }
-      if (pl.state === 'collapsing' || pl.pending >= 0) {
+      if (pl.kind !== 'tile') continue;
+      if (pl.pending >= 0 || pl.state === 'collapsing') {
         const k = pl.state === 'collapsing' ? pl.t / MATCH.collapseDuration : 0;
-        v.crack.setVisible(true);
-        v.crack.setFrame(k < 0.3 ? 'crack_1' : k < 0.65 ? 'crack_2' : 'crack_3');
-        v.crack.setDisplaySize((pl.x1 - pl.x0) * 0.92, k < 0.3 ? 18 : 30);
-        v.flash.setFillStyle(0xfff3c4, k < 0.25 ? 0.55 * (1 - k / 0.25) : 0);
-        const amp = reducedMotion ? 0.6 : 2 + k * 4;
-        v.root.x = v.baseX + Math.sin(time * 90) * amp;
-        v.root.y = v.baseY + k * 4;
+        v.flash!.setFillStyle(0xfff5e7, pl.pending >= 0 ? 0.6 : Math.max(0, 0.45 - k * 1.2));
+        v.crack!.setVisible(pl.state === 'collapsing').setTexture(k < 0.45 ? 'crack_1' : 'crack_2');
+        const amp = reducedMotion ? 0.5 : 1 + k * 2.5;
+        v.root.x = pl.x0 + Math.sin(time * 70) * amp * (k > 0 ? 1 : 0);
+        v.root.y = pl.y + k * k * 6;
         v.root.setDepth(DEPTH.crack);
       }
     }
-    if (this.rain) {
-      const g = this.rain;
-      g.clear();
-      g.lineStyle(1.5, 0xbfd8ff, 0.45);
-      const H = this.scene.scale.height;
-      for (const d of this.drops) {
-        d.y += d.v * dt; d.x -= d.v * 0.18 * dt;
-        if (d.y > H) { d.y = -20; d.x = Math.random() * 1400; }
-        g.lineBetween(d.x, d.y, d.x + d.l * 0.18, d.y - d.l);
-      }
-    }
   }
 
-  tileView(id: number): TileView | undefined { return this.tiles.get(id); }
-
-  /** squash the net when the ball goes through */
   swishNet(side: 'left' | 'right', big: boolean): void {
     const n = this.nets[side];
-    this.scene.tweens.add({ targets: n, scaleY: big ? 1.35 : 1.2, scaleX: 0.92, duration: 90, yoyo: true, ease: 'Quad.out' });
+    this.scene.tweens.killTweensOf(n);
+    n.setScale(ART);
+    this.scene.tweens.add({ targets: n, scaleY: ART * (big ? 1.4 : 1.25), scaleX: ART * 0.9, duration: 90, yoyo: true, ease: 'Quad.out' });
+    if (big) this.scene.tweens.add({ targets: this.rims[side], y: HOOPS[side].rimY + 5, duration: 60, yoyo: true, repeat: 2 });
   }
 
   hoopCenter(side: 'left' | 'right') { return { x: HOOPS[side].cx, y: HOOPS[side].rimY }; }
 }
 
-export { COURT, PAL };
+export { COURT };

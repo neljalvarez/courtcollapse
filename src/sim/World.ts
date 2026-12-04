@@ -352,7 +352,7 @@ export class World {
     const hw = PLAYER.width / 2, H = PLAYER.height;
     // X
     p.x += p.vx * dt;
-    p.x = clamp(p.x, COURT.wallLeft + hw, COURT.wallRight - hw);
+    p.x = clamp(p.x, COURT.playerWallLeft + hw, COURT.playerWallRight - hw);
     for (const pl of this.platforms) {
       if (!this.solid(pl)) continue;
       if (p.y > pl.y + 0.5 && p.y - H < pl.y + pl.h && p.x + hw > pl.x0 && p.x - hw < pl.x1) {
@@ -394,7 +394,7 @@ export class World {
       const push = ov * PLAYER.pushStrength;
       a.x -= s * push; b.x += s * push;
       const hw = PLAYER.width / 2;
-      a.x = clamp(a.x, hw, COURT.wallRight - hw); b.x = clamp(b.x, hw, COURT.wallRight - hw);
+      a.x = clamp(a.x, COURT.playerWallLeft + hw, COURT.playerWallRight - hw); b.x = clamp(b.x, COURT.playerWallLeft + hw, COURT.playerWallRight - hw);
     }
   }
 
@@ -493,7 +493,7 @@ export class World {
     // Under the rim: release from just in front of it so the ball can't clip the rim from below.
     const courtSide = -h.boardDir;
     const minFront = BALL.radius + 24;
-    if (sy > h.rimY && (sx - h.xFront) * courtSide < minFront && (p.x - h.boardX) * courtSide > 0) {
+    if (sy > h.rimY && (sx - h.xFront) * courtSide < minFront) {
       sx = h.xFront + courtSide * minFront;
     }
     const tx = h.cx + h.boardDir * 3;

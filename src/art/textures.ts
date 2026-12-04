@@ -1,0 +1,23 @@
+import Phaser from 'phaser';
+import { RS } from '../render/scale';
+import type { SvgArt } from './svgArt';
+
+/** Rasterise SVG art at the render scale and register it as Phaser textures. */
+export async function rasterize(scene: Phaser.Scene, arts: SvgArt[]): Promise<void> {
+  await Promise.all(arts.map(async (a) => {
+    if (scene.textures.exists(a.key)) return;
+    const w = Math.ceil(a.w * RS), h = Math.ceil(a.h * RS);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${a.w} ${a.h}">${a.body}</svg>`;
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    const img = new Image(w, h);
+    img.src = url;
+    try {
+      await img.decode();
+      scene.textures.addImage(a.key, img);
+    } catch (e) {
+      console.error('could not rasterise', a.key, e);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }));
+}

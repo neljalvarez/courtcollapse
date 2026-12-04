@@ -194,6 +194,39 @@ export class CPUController {
     return this.surfaces(w).find((s) => x + hw > s.x0 && x - hw < s.x1 && Math.abs(s.y - y) < 3);
   }
 
+  /**
+   * In the air: predict where we land, and steer so that the landing point is on a
+   * real surface - the reachable standing spot closest to where we want to go.
+   */
+  private airSteer(w: World, me: Player, tx: number, surfs: Platform[], out: Input): void {
+    const g = PLAYER.gravity * 1.07;
+    const fall = Math.max(0, COURT.floorY - me.y);
+    // time until we are back at floor height: y(t) = y + vy t + g t^2 / 2
+    const t = (-me.vy + Math.sqrt(Math.max(0, me.vy * me.vy + 2 * g * fall))) / g;
+    if (t <= 0.02 || me.y > COURT.floorY + 40) {
+      const dx = tx - me.x;
+      if (Math.abs(dx) > 8) { out.left = dx < 0; out.right = dx > 0; }
+      return;
+    }
+    const reach = PLAYER.runSpeed * 0.85 * t;
+    const lo = me.x - reach, hi = me.x + reach;
+    let best = NaN, bd = 1e9;
+    for (const sf of surfs) {
+      const a = Math.max(sf.x0 + 18, lo), b = Math.min(sf.x1 - 18, hi);
+      if (a > b) continue;
+      const c = clamp(tx, a, b);
+      const d = Math.abs(c - tx);
+      if (d < bd) { bd = d; best = c; }
+    }
+    if (Number.isNaN(best)) {
+      // nothing reachable: aim for the closest surface anyway
+      for (const sf of surfs) { const c = clamp(me.x, sf.x0 + 18, sf.x1 - 18); const d = Math.abs(c - me.x); if (d < bd) { bd = d; best = c; } }
+    }
+    const wantVx = (best - me.x) / t;
+    if (wantVx > me.vx + 25) out.right = true;
+    else if (wantVx < me.vx - 25) out.left = true;
+  }
+
   /** Walk/jump toward tx without deliberately stepping into a gap. */
   private navigate(w: World, me: Player, tx: number, out: Input): void {
     const surfs = this.surfaces(w);
@@ -208,15 +241,7 @@ export class CPUController {
       tx = best;
     }
     if (!me.grounded) {
-      // steer onto the chosen landing surface
-      if (this.landing && w.platforms.includes(this.landing) && this.landing.state !== 'gone') {
-        const lx = clamp(tx, this.landing.x0 + 22, this.landing.x1 - 22);
-        const dx = lx - me.x;
-        if (Math.abs(dx) > 6) { out.left = out.left || dx < 0; out.right = out.right || dx > 0; }
-      } else {
-        const dx = tx - me.x;
-        if (Math.abs(dx) > 8) { out.left = dx < 0; out.right = dx > 0; }
-      }
+      this.airSteer(w, me, tx, surfs, out);
       return;
     }
     this.landing = null;

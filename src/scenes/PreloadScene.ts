@@ -1,67 +1,64 @@
 import Phaser from 'phaser';
-import { CHARACTERS, CHAR_IDS } from '../config/characters';
-import { COURTS } from '../config/courts';
+import { CHAR_IDS } from '../config/characters';
+import { allSceneArt } from '../art/svgArt';
+import { characterParts } from '../art/characterArt';
+import { rasterize } from '../art/textures';
+import { RS, setupCamera } from '../render/scale';
+import { VIEW } from '../config/gameplay';
 import { comic, PAL } from '../ui/ui';
 
-export interface CharMeta {
-  id: string; frameWidth: number; frameHeight: number; pivotX: number; pivotY: number;
-  anims: Record<string, number[]>;
-}
-export const charMeta: Record<string, CharMeta> = {};
-
-/** Loads the two character manifests, then everything else with a progress bar. */
-export class BootScene extends Phaser.Scene {
-  constructor() { super('Boot'); }
-  preload(): void {
-    for (const id of CHAR_IDS) this.load.json(`${id}_meta`, `assets/characters/${id}/${id}_anims.json`);
-  }
-  create(): void {
-    for (const id of CHAR_IDS) charMeta[id] = this.cache.json.get(`${id}_meta`);
-    this.scene.start('Preload');
-  }
-}
+/** Loads the face art, then rasterises every vector asset at the render scale. */
+export const HEAD_SCALE = { jet: 0.44, brick: 0.4 } as const;
 
 export class PreloadScene extends Phaser.Scene {
   constructor() { super('Preload'); }
+
   preload(): void {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor(PAL.asphalt);
-    const title = comic(this, width / 2, height / 2 - 60, 'COURT COLLAPSE', 64, '#FF7849');
+    setupCamera(this);
+    this.cameras.main.setBackgroundColor(PAL.navy);
+    const title = comic(this, VIEW.w / 2, VIEW.h / 2 - 50, 'COURT COLLAPSE', 64, '#FF782D', 8);
     title.setAngle(-3);
     const bar = this.add.graphics();
     this.load.on('progress', (v: number) => {
       bar.clear();
-      bar.fillStyle(PAL.ink, 1).fillRect(width / 2 - 204, height / 2 + 16, 408, 30);
-      bar.fillStyle(PAL.teal, 1).fillRect(width / 2 - 200, height / 2 + 20, 400 * v, 22);
+      bar.fillStyle(PAL.uiDark, 1).fillRoundedRect(VIEW.w / 2 - 204, VIEW.h / 2 + 16, 408, 26, 8);
+      bar.fillStyle(PAL.teal, 1).fillRoundedRect(VIEW.w / 2 - 200, VIEW.h / 2 + 20, 400 * v * 0.6, 18, 6);
     });
-    for (const id of CHAR_IDS) {
-      const m = charMeta[id];
-      this.load.spritesheet(id, `assets/characters/${id}/${id}_sheet.webp`, { frameWidth: m.frameWidth, frameHeight: m.frameHeight });
-      this.load.image(`${id}_portrait`, `assets/characters/${id}/${id}_portrait.webp`);
-    }
-    this.load.atlas('atlas', 'assets/sprites/atlas.webp', 'assets/sprites/atlas.json');
-    for (const c of COURTS) {
-      this.load.image(c.bg, `assets/courts/rooftop/${c.bg}.webp`);
-      this.load.image(c.menu, `assets/courts/rooftop/${c.menu}.webp`);
-      this.load.image(c.netLeft, `assets/courts/rooftop/${c.netLeft}.png`);
-      this.load.image(c.netRight, `assets/courts/rooftop/${c.netRight}.png`);
-    }
+    this.load.json('heads', 'assets/characters/heads.json');
+    for (const id of CHAR_IDS) for (let i = 0; i < 4; i++) this.load.image(`${id}_head_${i}`, `assets/characters/${id}/${id}_head_${i}.png`);
   }
-  create(): void {
-    for (const id of CHAR_IDS) {
-      const def = CHARACTERS[id];
-      const m = charMeta[id];
-      for (const [key, a] of Object.entries(def.anims)) {
-        const src = m.anims[a.src];
-        if (!src) { console.warn('missing source anim', id, a.src); continue; }
-        const idx = a.frames ? a.frames.map((i) => src[Math.min(i, src.length - 1)]) : src;
-        this.anims.create({
-          key: `${id}_${key}`,
-          frames: idx.map((f) => ({ key: id, frame: f })),
-          frameRate: a.fps,
-          repeat: a.loop ? -1 : 0,
-        });
-      }
+
+  private resample(src: string, dst: string, scale: number): void {
+    const img = this.textures.get(src).getSourceImage() as HTMLImageElement;
+    const w = Math.max(1, Math.round(img.width * scale * RS)), h = Math.max(1, Math.round(img.height * scale * RS));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    // step down in halves for very large reductions (better than one big bilinear jump)
+    let cur: CanvasImageSource = img, cw = img.width, ch = img.height;
+    while (cw / 2 > w) {
+      const t = document.createElement('canvas');
+      t.width = Math.round(cw / 2); t.height = Math.round(ch / 2);
+      const tc = t.getContext('2d')!; tc.imageSmoothingQuality = 'high';
+      tc.drawImage(cur, 0, 0, t.width, t.height);
+      cur = t; cw = t.width; ch = t.height;
+    }
+    ctx.drawImage(cur, 0, 0, w, h);
+    this.textures.addCanvas(dst, c);
+  }
+
+  async create(): Promise<void> {
+    const arts = [...allSceneArt(), ...CHAR_IDS.flatMap((id) => characterParts(id).arts)];
+    await rasterize(this, arts);
+    // Faces are drawn much smaller than the source art. Pre-resample them once per use
+    // with high-quality canvas filtering at the exact on-screen pixel size, so the GPU
+    // never minifies them (which would alias without mipmaps).
+    for (const id of CHAR_IDS) for (let i = 0; i < 4; i++) {
+      this.resample(`${id}_head_${i}`, `${id}_head_${i}_rig`, HEAD_SCALE[id]);
+      this.resample(`${id}_head_${i}`, `${id}_head_${i}_ui`, 0.34);
+      this.resample(`${id}_head_${i}`, `${id}_head_${i}_big`, 0.5);
     }
     this.scene.start('Menu');
   }

@@ -1,59 +1,53 @@
 import Phaser from 'phaser';
 import { Sound } from '../audio/Sound';
-import { CHARACTERS } from '../config/characters';
-import { charMeta } from './PreloadScene';
-import { comic, ComicButton, fadeTo, MenuNav, PAL, MARKER } from '../ui/ui';
+import { VIEW } from '../config/gameplay';
+import { CourtView, DEPTH } from '../render/CourtView';
+import { PlayerView } from '../render/PlayerView';
+import { setupCamera } from '../render/scale';
+import { World } from '../sim/World';
+import { comic, ComicButton, fadeTo, MenuNav, PAL } from '../ui/ui';
 import { getSettings, matchSetup } from '../util/settings';
+import type { HeadMeta } from '../render/Rig';
 
 let started = false;
 
 export function makeLogo(scene: Phaser.Scene, x: number, y: number, scale = 1): Phaser.GameObjects.Container {
   const c = scene.add.container(x, y);
-  const crown = scene.add.image(-245, -70, 'atlas', 'burst_crown').setScale(1.05).setAngle(-14);
-  const l1 = comic(scene, -20, -40, 'COURT', 118, '#F5E6CB', 14).setAngle(-4);
-  const l2 = comic(scene, 30, 62, 'COLLAPSE', 128, '#FF7849', 14).setAngle(-4);
-  // a crack running through COLLAPSE
-  const crack = scene.add.graphics();
-  crack.lineStyle(7, PAL.ink, 1);
-  crack.beginPath();
-  const pts = [[-210, 30], [-130, 62], [-70, 44], [10, 86], [70, 60], [150, 98], [250, 80]];
-  crack.moveTo(pts[0][0], pts[0][1]);
-  for (const [px, py] of pts.slice(1)) crack.lineTo(px, py);
-  crack.strokePath();
-  crack.setAngle(-4);
-  const chunk = scene.add.image(270, 120, 'atlas', 'debris_b').setScale(1.1);
-  const chunk2 = scene.add.image(225, 140, 'atlas', 'debris_d').setScale(1);
-  c.add([crown, l1, l2, crack, chunk, chunk2]);
+  const crown = scene.add.graphics();
+  crown.fillStyle(PAL.yellow, 1).lineStyle(4, PAL.outline, 1);
+  const pts = [[-30, 14], [-34, -16], [-16, -2], [0, -24], [16, -2], [34, -16], [30, 14]].map(([a, b]) => new Phaser.Math.Vector2(a, b));
+  crown.fillPoints(pts, true).strokePoints(pts, true);
+  crown.setPosition(-150, -66).setAngle(-12);
+  const l1 = comic(scene, -18, -40, 'COURT', 92, '#FFF5E7', 10).setAngle(-4);
+  const l2 = comic(scene, 18, 40, 'COLLAPSE', 104, '#FF782D', 10).setAngle(-4);
+  c.add([l1, l2, crown]);
   c.setScale(scale);
-  scene.tweens.add({ targets: [chunk, chunk2], y: '+=8', angle: 12, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-  scene.tweens.add({ targets: crown, angle: -8, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
   return c;
 }
 
 export class MenuScene extends Phaser.Scene {
+  private world!: World;
+  private views: PlayerView[] = [];
   constructor() { super('Menu'); }
 
   create(): void {
-    const { width: W, height: H } = this.scale;
-    this.cameras.main.fadeIn(250, 11, 13, 20);
-    const bg = this.add.image(W / 2, H / 2, 'menu_sunset').setScale(1.12);
-    if (!getSettings().reducedMotion) this.tweens.add({ targets: bg, x: W / 2 - 40, scale: 1.16, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    const shade = this.add.graphics();
-    shade.fillGradientStyle(PAL.asphalt, PAL.asphalt, PAL.asphalt, PAL.asphalt, 0.1, 0.1, 0.92, 0.92);
-    shade.fillRect(0, H * 0.35, W, H * 0.65);
-    shade.fillStyle(PAL.asphalt, 0.35).fillRect(0, 0, W, H);
+    setupCamera(this);
+    this.cameras.main.fadeIn(220, 24, 27, 40);
+    // the real court as the menu backdrop, with both players warming up
+    this.world = new World();
+    this.world.players[0].x = 330; this.world.players[1].x = 950;
+    this.world.ball.y = -200;
+    new CourtView(this, this.world);
+    const heads = this.cache.json.get('heads') as Record<string, HeadMeta[]>;
+    this.views = [new PlayerView(this, this.world, 0, 'jet', 'JET', heads.jet), new PlayerView(this, this.world, 1, 'brick', 'BRICK', heads.brick)];
+    this.views.forEach((v) => v.marker.setVisible(false));
+    this.add.rectangle(0, 0, VIEW.w, VIEW.h, PAL.uiDark, 0.25).setOrigin(0).setDepth(DEPTH.fx - 1);
 
-    // featured characters
-    const jet = this.addHero('jet', 190, 660, 1);
-    const brick = this.addHero('brick', W - 190, 660, -1);
-    jet.play('jet_idle'); brick.play('brick_idle');
-
-    makeLogo(this, W / 2, 168, 0.86);
-    comic(this, W / 2, 300, 'EVERY BUCKET BREAKS THE COURT', 26, '#C9E52A', 5).setFontFamily(MARKER).setAngle(-2);
+    makeLogo(this, VIEW.w / 2, 118, 0.82).setDepth(DEPTH.hud);
 
     if (!started) {
-      const prompt = comic(this, W / 2, 470, 'PRESS ANY KEY  /  TAP TO START', 38, '#F5E6CB', 7);
-      this.tweens.add({ targets: prompt, alpha: 0.25, duration: 600, yoyo: true, repeat: -1 });
+      const prompt = comic(this, VIEW.w / 2, 360, 'PRESS ANY KEY  /  TAP TO START', 34, '#FFF5E7', 6).setDepth(DEPTH.hud);
+      this.tweens.add({ targets: prompt, alpha: 0.3, duration: 600, yoyo: true, repeat: -1 });
       const go = () => {
         if (started) return;
         started = true;
@@ -69,38 +63,32 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
-  private addHero(id: 'jet' | 'brick', x: number, y: number, face: 1 | -1): Phaser.GameObjects.Sprite {
-    const m = charMeta[id];
-    const s = this.add.sprite(x, y, id, 0).setOrigin(m.pivotX / m.frameWidth, m.pivotY / m.frameHeight).setScale(2.1);
-    s.setFlipX(face < 0);
-    const tag = comic(this, x, y - 300, CHARACTERS[id].name, 44, CHARACTERS[id].css, 8).setAngle(face * -5);
-    this.tweens.add({ targets: tag, y: tag.y - 8, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    return s;
+  update(_t: number, delta: number): void {
+    for (const v of this.views) { v.update(delta / 1000); v.marker.setVisible(false); }
   }
 
   private buildMenu(): void {
-    const { width: W } = this.scale;
+    const cx = VIEW.w / 2;
     Sound.music('menu');
     const mk = (y: number, label: string, fn: () => void, color: number, primary = false) =>
-      new ComicButton(this, W / 2, y, label, fn, { w: primary ? 380 : 330, h: primary ? 74 : 60, color, primary });
+      new ComicButton(this, cx, y, label, fn, { w: primary ? 340 : 300, h: primary ? 64 : 54, color, primary, size: primary ? 36 : 28 }).setDepth(DEPTH.hud);
     const items = [
-      mk(380, 'PLAY VS CPU', () => this.start('cpu'), PAL.orange, true),
-      mk(462, '2 PLAYERS', () => this.start('versus'), PAL.magenta, true),
-      mk(540, 'HOW TO PLAY', () => { matchSetup.mode = 'tutorial'; fadeTo(this, 'Match'); }, PAL.teal),
-      mk(610, 'SETTINGS', () => { this.scene.pause(); this.scene.launch('Settings', { from: 'Menu' }); }, 0x5b5f73),
+      mk(282, 'PLAY VS CPU', () => this.start('cpu'), PAL.yellow, true),
+      mk(362, '2 PLAYERS', () => this.start('versus'), PAL.magenta, true),
+      mk(434, 'HOW TO PLAY', () => { matchSetup.mode = 'tutorial'; fadeTo(this, 'Match'); }, PAL.teal),
+      mk(498, 'SETTINGS', () => { this.scene.pause(); this.scene.launch('Settings', { from: 'Menu' }); }, PAL.gray),
     ];
     items.forEach((b, i) => {
-      b.setAlpha(0).setX(W / 2 + (i % 2 ? 60 : -60));
-      this.tweens.add({ targets: b, alpha: 1, x: W / 2, duration: 260, delay: i * 70, ease: 'Back.out' });
+      b.setAlpha(0).setY(b.y + 16);
+      this.tweens.add({ targets: b, alpha: 1, y: b.y - 16, duration: 220, delay: i * 60, ease: 'Back.out' });
     });
     new MenuNav(this, items);
-    comic(this, W / 2, 690, 'P1: W A S D      P2: ARROW KEYS      Esc: pause', 20, '#77717C', 4);
   }
 
   private start(mode: 'cpu' | 'versus'): void {
     matchSetup.mode = mode;
     if (mode === 'cpu' && !getSettings().tutorialDone) {
-      // first-time players get the 45-second tutorial (skippable) before their first match
+      // first-time players get the short tutorial (skippable) before their first match
       matchSetup.mode = 'tutorial';
       (matchSetup as any).afterTutorial = 'cpu';
       fadeTo(this, 'Match');

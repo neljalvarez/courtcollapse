@@ -24,7 +24,7 @@ export class Tutorial {
   private title: Phaser.GameObjects.Text;
   private hint: Phaser.GameObjects.Text;
   private box: Phaser.GameObjects.Graphics;
-  private marker: Phaser.GameObjects.Image;
+  private marker: Phaser.GameObjects.Triangle;
   private moved = { left: false, right: false, dist: 0, lastX: 0 };
   private jumps = 0;
   private gap: { x0: number; x1: number } | null = null;
@@ -35,11 +35,11 @@ export class Tutorial {
   constructor(private scene: Phaser.Scene, private world: World) {
     this.touch = scene.sys.game.device.input.touch;
     this.box = scene.add.graphics().setDepth(DEPTH.hud);
-    this.title = comic(scene, 640, 152, '', 46, '#F3BF50', 8).setDepth(DEPTH.hud + 1);
-    this.hint = comic(scene, 640, 200, '', 24, '#F5E6CB', 5).setDepth(DEPTH.hud + 1).setWordWrapWidth(900);
-    this.marker = scene.add.image(0, 0, 'atlas', 'arrow_down').setScale(0.5).setDepth(DEPTH.fx).setVisible(false);
-    scene.tweens.add({ targets: this.marker, y: '+=14', duration: 400, yoyo: true, repeat: -1 });
-    const skip = new ComicButton(scene, 110, 40, 'SKIP >>', () => this.finish(true), { w: 170, h: 48, size: 26, color: 0x5b5f73 });
+    this.title = comic(scene, 640, 132, '', 42, '#FFD04A', 0).setDepth(DEPTH.hud + 1);
+    this.hint = comic(scene, 640, 170, '', 22, '#FFF5E7', 0).setDepth(DEPTH.hud + 1).setWordWrapWidth(820);
+    this.marker = scene.add.triangle(0, 0, 0, 0, 30, 0, 15, 22, PAL.yellow).setStrokeStyle(4, PAL.outline).setDepth(DEPTH.fx).setVisible(false);
+    scene.tweens.add({ targets: this.marker, y: '+=12', duration: 380, yoyo: true, repeat: -1 });
+    const skip = new ComicButton(scene, 96, 112, 'SKIP >>', () => this.finish(true), { w: 150, h: 44, size: 24, color: PAL.gray });
     skip.setDepth(DEPTH.hud + 2);
     scene.input.keyboard!.on('keydown-ENTER', () => { if (this.step === STEPS.length - 1) this.finish(false); });
     this.moved.lastX = world.players[0].x;
@@ -50,13 +50,14 @@ export class Tutorial {
     const s = STEPS[this.step];
     this.title.setText(s.title);
     this.hint.setText(this.touch && s.touchHint ? s.touchHint : s.hint);
-    const w = Math.max(this.title.width, this.hint.width) + 60;
-    const h = 30 + this.title.height + this.hint.height;
+    const w = Math.max(this.title.width, this.hint.width) + 50;
+    const h = 22 + this.title.height + this.hint.height;
     this.box.clear();
-    this.box.fillStyle(PAL.ink, 0.9).fillRect(640 - w / 2 + 8, 120 + 8, w, h);
-    this.box.fillStyle(PAL.asphalt, 0.92).fillRect(640 - w / 2, 120, w, h);
-    this.box.lineStyle(5, PAL.ink).strokeRect(640 - w / 2, 120, w, h);
-    this.hint.setY(152 + this.title.height / 2 + this.hint.height / 2 + 2);
+    this.box.fillStyle(0x000000, 0.3).fillRoundedRect(640 - w / 2 + 6, 104 + 7, w, h, 12);
+    this.box.fillStyle(PAL.uiDark, 0.95).fillRoundedRect(640 - w / 2, 104, w, h, 12);
+    this.box.lineStyle(4, PAL.outline).strokeRoundedRect(640 - w / 2, 104, w, h, 12);
+    this.title.setY(112 + this.title.height / 2);
+    this.hint.setY(112 + this.title.height + this.hint.height / 2 + 2);
     this.scene.tweens.add({ targets: this.title, scale: { from: 1.4, to: 1 }, duration: 200, ease: 'Back.out' });
   }
 
@@ -120,7 +121,7 @@ export class Tutorial {
           const g = this.world.platforms.find((q) => q.kind === 'tile' && q.state === 'gone');
           if (g) this.gap = { x0: g.x0, x1: g.x1 }; else { this.next(); break; }
         }
-        this.pointAt((this.gap.x0 + this.gap.x1) / 2, COURT.floorY - 70);
+        this.pointAt((this.gap.x0 + this.gap.x1) / 2, COURT.floorY - 60);
         if (p.grounded && !p.dead && p.x > this.gap.x1 + PLAYER.width / 2) this.next();
         break;
       }
@@ -139,8 +140,8 @@ export class Tutorial {
     const after = (matchSetup as any).afterTutorial === 'cpu';
     this.scene.time.delayedCall(after ? 2600 : 600, () => {
       if (after) { (matchSetup as any).afterTutorial = undefined; matchSetup.mode = 'cpu'; fadeTo(this.scene, 'CharSelect'); return; }
-      const a = new ComicButton(this.scene, 500, 330, 'PLAY VS CPU', () => { matchSetup.mode = 'cpu'; fadeTo(this.scene, 'CharSelect'); }, { w: 300, h: 64, color: PAL.orange, primary: true });
-      const b = new ComicButton(this.scene, 800, 330, 'MAIN MENU', () => fadeTo(this.scene, 'Menu'), { w: 260, h: 64, color: 0x5b5f73 });
+      const a = new ComicButton(this.scene, 500, 300, 'PLAY VS CPU', () => { matchSetup.mode = 'cpu'; fadeTo(this.scene, 'CharSelect'); }, { w: 280, h: 60, color: PAL.yellow, primary: true, size: 32 });
+      const b = new ComicButton(this.scene, 790, 300, 'MAIN MENU', () => fadeTo(this.scene, 'Menu'), { w: 240, h: 60, color: PAL.gray });
       a.setDepth(DEPTH.hud + 3); b.setDepth(DEPTH.hud + 3);
     });
   }
