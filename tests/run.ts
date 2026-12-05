@@ -110,9 +110,10 @@ test('ball hitting the outside of the rim does not score', () => {
 test('jump shot breaks the platform the shooter jumped from', () => {
   const w = setupShooter(0, 780);
   const t = tileUnder(w, 780);
-  // charge on the ground, jump, and release near the top of the jump
+  // jump first, then charge in the air and release before landing
+  stepN(w, 2, () => p1({ jump: true }));
   const steps = Math.round((SHOT.sweetCenter * SHOT.chargeTime) / SIM.dt);
-  for (let i = 0; i < steps; i++) w.step(p1({ shoot: true, jump: i >= steps - 30 }));
+  for (let i = 0; i < steps; i++) w.step(p1({ shoot: true, jump: true }));
   w.step(p1({ jump: true }));
   assert(!w.players[0].grounded, 'should still be airborne at release');
   const r = scoredIn(w);
@@ -222,14 +223,15 @@ test('falling while holding the ball loses possession; ball out goes to the othe
 });
 
 test('platform collapsing beneath a player drops them', () => {
-  const w = setupShooter(0, 870, { opponentX: 520 });
-  const victim = w.players[1];
-  shootAt(w, 0, SHOT.sweetCenter);
-  // put the opponent on the tile that is about to break
-  victim.x = 872; victim.y = COURT.floorY; victim.vx = 0;
-  assert(scoredIn(w).scored, 'score');
+  const w = new World();
+  untilPlay(w);
+  const t = tileUnder(w, 700);
+  const p = w.players[0];
+  p.x = 700; p.y = COURT.floorY; p.vx = 0;
+  w.players[1].x = 1200;
+  t.pending = 0.05;
   let fell = false;
-  for (let i = 0; i < 200; i++) { w.step(idle()); if (w.drainEvents().some((e) => e.type === 'falling' && e.player === 1)) fell = true; }
+  for (let i = 0; i < 200; i++) { w.step(idle()); if (w.drainEvents().some((e) => e.type === 'falling' && e.player === 0)) fell = true; }
   assert(fell, 'player standing on the collapsing tile should fall');
 });
 
@@ -336,6 +338,10 @@ test('CPU vs CPU matches always finish (all difficulties, gap navigation)', () =
   results.push('        ' + lines.join('\n        '));
 });
 
+import * as v3 from './v3';
 for (const r of results) console.log(r);
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+console.log('  --- V3 ---');
+for (const r of v3.results) console.log(r);
+const P = pass + v3.pass, F = fail + v3.fail;
+console.log(`\n${P} passed, ${F} failed`);
+if (F) process.exit(1);

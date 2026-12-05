@@ -1,4 +1,4 @@
-import type { Difficulty } from '../config/gameplay';
+import type { Difficulty, GameMode } from '../config/gameplay';
 import type { CharId } from '../config/characters';
 
 export interface Settings {
@@ -49,8 +49,9 @@ export function onSettings(fn: (s: Settings) => void): () => void {
 /** Match setup shared between menu scenes (not persisted). */
 export interface MatchSetup {
   mode: 'cpu' | 'versus' | 'tutorial';
+  gameMode: GameMode;
   chars: [CharId, CharId];
   court: string;
   difficulty: Difficulty;
 }
-export const matchSetup: MatchSetup = { mode: 'cpu', chars: ['jet', 'brick'], court: 'rooftop', difficulty: 'normal' };
+export const matchSetup: MatchSetup = { mode: 'cpu', gameMode: 'chaos', chars: ['jet', 'brick'], court: 'rooftop', difficulty: 'normal' };

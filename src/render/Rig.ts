@@ -141,14 +141,20 @@ export class Rig {
   }
 
   /** Place the rig in the world. */
-  setWorld(x: number, y: number, facing: number, sx = 1, sy = 1, scale = 1): void {
+  setWorld(x: number, y: number, facing: number, sx = 1, sy = 1, scale = 1, rotation = 0): void {
     this.facing = facing;
-    this.root.setPosition(x, y).setScale(facing * scale * sx, scale * sy);
+    // spin around the body centre (not the feet)
+    const cy = -70 * scale;
+    const c = Math.cos(rotation), s = Math.sin(rotation);
+    const ox = -(-cy * s), oy = cy - cy * c;
+    this.root.setPosition(x + ox, y + oy).setScale(facing * scale * sx, scale * sy).setRotation(rotation);
   }
 
   /** Local point -> world point (accounts for facing and squash). */
   toWorld(p: { x: number; y: number }): { x: number; y: number } {
-    return { x: this.root.x + p.x * this.root.scaleX, y: this.root.y + p.y * this.root.scaleY };
+    const lx = p.x * this.root.scaleX, ly = p.y * this.root.scaleY;
+    const c = Math.cos(this.root.rotation), s = Math.sin(this.root.rotation);
+    return { x: this.root.x + lx * c - ly * s, y: this.root.y + lx * s + ly * c };
   }
 
   setDepth(d: number): void { this.root.setDepth(d); }

@@ -27,12 +27,22 @@ export class CourtView {
   views = new Map<number, PlatformView>();
   nets: Record<'left' | 'right', Phaser.GameObjects.Image>;
   rims: Record<'left' | 'right', Phaser.GameObjects.Image>;
+  backs: Record<'left' | 'right', Phaser.GameObjects.Image>;
+  /** subtle per-round sky tint */
+  tint: Phaser.GameObjects.Rectangle;
+  private bump: Record<'left' | 'right', number> = { left: 0, right: 0 };
 
   constructor(private scene: Phaser.Scene, private world: World) {
     scene.add.image(0, 0, 'bg_rooftop').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.bg);
     comic(scene, VIEW.w / 2, 505, 'COURT COLLAPSE', 44, '#6A6D92', 0).setAlpha(0.45).setAngle(-4).setDepth(DEPTH.bg).setShadow(0, 0, '#000', 0);
-    scene.add.image(0, 0, 'hoop_back_left').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack);
-    scene.add.image(VIEW.w - 200, 0, 'hoop_back_right').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack);
+    this.tint = scene.add.rectangle(0, 0, VIEW.w, COURT.floorY + 10, 0x000000, 0).setOrigin(0).setDepth(DEPTH.bg + 0.5);
+    // pole extensions behind the hoop art, visible when moving hoops ride up
+    const ext = scene.add.graphics().setDepth(DEPTH.hoopBack - 0.1);
+    for (const x of [34, VIEW.w - 52]) { ext.fillStyle(0x454858, 1).fillRect(x, 200, 18, COURT.floorY - 200); ext.lineStyle(3.5, 0x252330).strokeRect(x, 200, 18, COURT.floorY - 200); }
+    this.backs = {
+      left: scene.add.image(0, 0, 'hoop_back_left').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack),
+      right: scene.add.image(VIEW.w - 200, 0, 'hoop_back_right').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack),
+    };
     const net = (side: 'left' | 'right') => scene.add.image(HOOPS[side].cx, HOOPS[side].rimY + 2, 'net').setOrigin(0.5, 0.08).setScale(ART).setDepth(DEPTH.net);
     const rim = (side: 'left' | 'right') => scene.add.image(HOOPS[side].cx, HOOPS[side].rimY, 'rim_front').setOrigin(0.5, 6 / 22).setScale(ART).setDepth(DEPTH.rim);
     this.nets = { left: net('left'), right: net('right') };
@@ -73,12 +83,50 @@ export class CourtView {
     this.views.set(pl.id, v);
   }
 
+  /** Swap the platform list when the world was reset (rematch). */
+  sync(): void {
+    const ids = new Set(this.world.platforms.map((p) => p.id));
+    for (const [id, v] of this.views) if (!ids.has(id) || v.pl !== this.world.platforms.find((p) => p.id === id)) { v.root.destroy(); this.views.delete(id); }
+  }
+
   update(time: number, reducedMotion: boolean): void {
-    for (const pl of this.world.platforms) {
+    const w = this.world;
+    // moving hoops: art, rim and net follow the simulated rim height
+    for (const side of ['left', 'right'] as const) {
+      const dy = w.hoopOffset(side);
+      this.backs[side].y = dy;
+      this.rims[side].y = HOOPS[side].rimY + dy + this.bump[side];
+      this.nets[side].y = HOOPS[side].rimY + 2 + dy;
+    }
+    // pads removed by a repair
+    for (const [id, v] of this.views) if (!w.platforms.some((p) => p.id === id)) { v.root.destroy(); this.views.delete(id); }
+    for (const pl of w.platforms) {
       if (!this.views.has(pl.id)) this.addPlatform(pl);
       const v = this.views.get(pl.id)!;
+      if (pl.kind === 'tile' || pl.kind === 'permanent') v.slab.setTint(w.cfg.icy ? 0xcdeeff : 0xffffff);
       if (pl.state === 'gone') { if (v.root.visible) v.root.setVisible(false); continue; }
+      if (pl.state === 'repairing') {
+        // construction effect: the slab rebuilds from the bottom up, flashing
+        const k = Math.min(1, pl.t / 0.8);
+        v.root.setVisible(true).setAlpha(0.4 + 0.6 * k).setScale(1, 0.25 + 0.75 * k);
+        v.root.x = pl.x0; v.root.y = pl.y + (1 - k) * 18;
+        v.crack?.setVisible(false); v.flash?.setFillStyle(0xffd04a, 0.35 * (1 - k));
+        continue;
+      }
       if (pl.kind !== 'tile') continue;
+      if (pl.state === 'intact' && pl.pending < 0) {
+        if (v.root.scaleY !== 1 || !v.root.visible || v.root.alpha !== 1) { v.root.setVisible(true).setAlpha(1).setScale(1); v.root.y = pl.y; v.root.x = pl.x0; v.flash?.setFillStyle(0xfff5e7, 0); v.crack?.setVisible(false); v.root.setDepth(DEPTH.platform); }
+        continue;
+      }
+      if (pl.warned && pl.pending >= 0) {
+        // crumbling court warning: visible cracks + a nervous shake before it goes
+        const urgency = 1 - Math.min(1, pl.pending / 1.4);
+        v.crack!.setVisible(true).setTexture(urgency < 0.6 ? 'crack_1' : 'crack_2');
+        v.flash!.setFillStyle(0xffd04a, 0.25 + 0.25 * Math.sin(time * (10 + urgency * 20)));
+        v.root.x = pl.x0 + Math.sin(time * 60) * (reducedMotion ? 0.4 : 0.6 + urgency * 2);
+        v.root.setDepth(DEPTH.crack);
+        continue;
+      }
       if (pl.pending >= 0 || pl.state === 'collapsing') {
         const k = pl.state === 'collapsing' ? pl.t / MATCH.collapseDuration : 0;
         v.flash!.setFillStyle(0xfff5e7, pl.pending >= 0 ? 0.6 : Math.max(0, 0.45 - k * 1.2));
@@ -96,10 +144,15 @@ export class CourtView {
     this.scene.tweens.killTweensOf(n);
     n.setScale(ART);
     this.scene.tweens.add({ targets: n, scaleY: ART * (big ? 1.4 : 1.25), scaleX: ART * 0.9, duration: 90, yoyo: true, ease: 'Quad.out' });
-    if (big) this.scene.tweens.add({ targets: this.rims[side], y: HOOPS[side].rimY + 5, duration: 60, yoyo: true, repeat: 2 });
+    if (big) this.scene.tweens.add({ targets: this.bump, [side]: 5, duration: 60, yoyo: true, repeat: 2 });
   }
 
-  hoopCenter(side: 'left' | 'right') { return { x: HOOPS[side].cx, y: HOOPS[side].rimY }; }
+  hoopCenter(side: 'left' | 'right') { return { x: HOOPS[side].cx, y: HOOPS[side].rimY + this.world.hoopOffset(side) }; }
+
+  setTint(color: number, alpha: number): void {
+    this.scene.tweens.add({ targets: this.tint, fillAlpha: alpha, duration: 250 });
+    this.tint.fillColor = color;
+  }
 }
 
 export { COURT };

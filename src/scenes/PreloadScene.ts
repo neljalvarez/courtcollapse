@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CHAR_IDS } from '../config/characters';
 import { allSceneArt } from '../art/svgArt';
+import { allItemArt } from '../art/itemArt';
 import { characterParts } from '../art/characterArt';
 import { rasterize } from '../art/textures';
 import { RS, setupCamera } from '../render/scale';
@@ -50,7 +51,7 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   async create(): Promise<void> {
-    const arts = [...allSceneArt(), ...CHAR_IDS.flatMap((id) => characterParts(id).arts)];
+    const arts = [...allSceneArt(), ...allItemArt(), ...CHAR_IDS.flatMap((id) => characterParts(id).arts)];
     await rasterize(this, arts);
     // Faces are drawn much smaller than the source art. Pre-resample them once per use
     // with high-quality canvas filtering at the exact on-screen pixel size, so the GPU

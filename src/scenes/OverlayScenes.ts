@@ -80,11 +80,12 @@ export class SettingsScene extends Phaser.Scene {
     ];
     if (this.scale.fullscreen.available) items.push(new ComicButton(this, 640, 424, 'FULLSCREEN', () => this.scale.toggleFullscreen(), { w: 280, h: 50, size: 24, color: PAL.teal }));
     const ctl = [
-      ['', 'PLAYER 1', 'PLAYER 2'], ['MOVE', 'A  D', '←  →'], ['JUMP / BLOCK', 'W', '↑'],
-      ['SHOOT (hold, release)', 'S', '↓'], ['STEAL (no ball)', 'S', '↓'], ['DUNK (in the air near the rim)', 'S', '↓'],
+      ['', 'PLAYER 1', 'PLAYER 2'], ['MOVE  (double-tap with ball = CROSSOVER)', 'A  D', '←  →'], ['JUMP / BLOCK  (W while charging = PUMP FAKE)', 'W', '↑'],
+      ['TAP = QUICK SHOT   HOLD = TIMED SHOT   + AWAY = HIGH ARC', 'S', '↓'], ['STEAL (no ball)  ·  DUNK (in the air near the rim)', 'S', '↓'],
+      ['ULTIMATE (Collapse Ball + the ball)', 'E', 'R-SHIFT'],
     ];
     ctl.forEach((row, i) => row.forEach((c, j) => {
-      comic(this, [420, 700, 860][j], 482 + i * 28, c, 21, i === 0 ? '#FFD04A' : j === 0 ? '#A9AEC8' : '#FFF5E7', 0);
+      comic(this, [470, 830, 950][j], 478 + i * 27, c, j === 0 ? 17 : 20, i === 0 ? '#FFD04A' : j === 0 ? '#A9AEC8' : '#FFF5E7', 0);
     }));
     comic(this, 560, 660, 'vs CPU: either key set controls Player 1   ·   Esc / P pauses', 17, '#A9AEC8', 0);
     const back = new ComicButton(this, 1030, 652, 'BACK', () => this.close(), { w: 150, h: 48, size: 26, color: PAL.yellow });
@@ -122,10 +123,10 @@ export class ResultsScene extends Phaser.Scene {
     this.tweens.add({ targets: big, scale: { from: 2, to: 1 }, duration: 300, ease: 'Back.out' });
     this.tweens.add({ targets: head, y: 165, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     // compact stats
-    const rows: [string, keyof PlayerStats][] = [['BUCKETS', 'makes'], ['PERFECT', 'perfects'], ['DUNKS', 'dunks'], ['BLOCKS', 'blocks'], ['STEALS', 'steals'], ['FALLS', 'falls']];
-    panel(this, W / 2, 330, 700, 92, PAL.uiDark, 0.9);
+    const rows: [string, keyof PlayerStats][] = [['BUCKETS', 'makes'], ['PERFECT', 'perfects'], ['DUNKS', 'dunks'], ['ULTIMATES', 'ultimates'], ['BLOCKS', 'blocks'], ['STEALS', 'steals'], ['FALLS', 'falls']];
+    panel(this, W / 2, 330, 800, 92, PAL.uiDark, 0.9);
     rows.forEach(([label, k], i) => {
-      const x = W / 2 - 290 + i * 116;
+      const x = W / 2 - 342 + i * 114;
       comic(this, x, 305, label, 17, '#A9AEC8', 0);
       comic(this, x - 22, 340, String(data.stats[0][k]), 28, hex(CHARACTERS[data.chars[0]].color), 4);
       comic(this, x + 22, 340, String(data.stats[1][k]), 28, hex(CHARACTERS[data.chars[1]].color), 4);

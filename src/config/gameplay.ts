@@ -39,15 +39,16 @@ export const COURT = {
   permanentShotBreaksNearest: false,
 };
 
+// V3 speed pass: run +19%, acceleration +32%, braking +38% over V2.
 export const PLAYER = {
   width: 46,
   height: 124,
-  runSpeed: 370,
-  ballSpeedMult: 0.93,
-  groundAccel: 3400,
-  groundDecel: 4200,
-  airAccel: 2000,
-  airDecel: 900,
+  runSpeed: 440,
+  ballSpeedMult: 0.95,
+  groundAccel: 4500,
+  groundDecel: 5800,
+  airAccel: 2500,
+  airDecel: 1000,
   gravity: 2450,
   fallGravityMult: 1.15,
   maxFall: 1500,
@@ -55,10 +56,15 @@ export const PLAYER = {
   jumpCutMult: 0.5,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
-  respawnDelay: 0.9,
+  respawnDelay: 0.6,
   pushStrength: 0.5,
-  stumbleTime: 0.35,
+  stumbleTime: 0.32,
   landHardSpeed: 950,
+  /** extra mid-air jumps come from round modifiers */
+  maxJumps: 1,
+  doubleJumpMult: 0.88,
+  /** 1 = normal grip; lower = ice */
+  traction: 1,
 };
 
 export const BALL = {
@@ -78,17 +84,30 @@ export const BALL = {
 };
 
 export const SHOT = {
-  /** seconds to fill the meter from 0 to 1 */
-  chargeTime: 0.78,
+  /** seconds to fill the meter from 0 to 1 (V3: 0.78 -> 0.52, sweet spot reached in ~0.44 s) */
+  chargeTime: 0.52,
   /** held past full for this long = forced (long, wild) release */
-  overchargeTime: 0.22,
+  overchargeTime: 0.18,
   sweetCenter: 0.84,
-  sweetHalfNear: 0.11,
-  sweetHalfFar: 0.045,
+  sweetHalfNear: 0.15,
+  sweetHalfFar: 0.06,
   farDistance: 900,
-  movingWindowMult: 0.72,
+  movingWindowMult: 0.8,
   airborneWindowMult: 0.85,
-  contestedWindowMult: 0.55,
+  contestedWindowMult: 0.6,
+  /** shoot released sooner than this = quick shot (no meter) */
+  quickTapTime: 0.12,
+  /** quick shots are dead-on inside this range, then fall progressively short */
+  quickPerfectRange: 420,
+  quickFalloffPerPx: 0.0002,
+  quickApexMult: 0.55,
+  /** charged shot released while holding away from the hoop = high-arc fadeaway */
+  fadeApexMin: 190,
+  fadeApexPerDistance: 0.12,
+  fadeWindowMult: 0.85,
+  fadeKickback: 170,
+  /** speed while charging (V2 froze you at 40%) */
+  chargeMoveMult: 0.8,
   contestRange: 95,
   /** speed error per meter-unit outside the sweet window */
   powerErrorPerUnit: 1.35,
@@ -98,8 +117,18 @@ export const SHOT = {
   /** highest point a shot may reach (keeps long shots on screen) */
   apexCeiling: 28,
   /** shooting is blocked for this long after gaining possession (prevents insta-shots on pickup) */
-  minHoldBeforeShot: 0.08,
+  minHoldBeforeShot: 0.06,
   shotClock: 10,
+};
+
+export const MOVES = {
+  pumpFakeCooldown: 0.55,
+  pumpFakeTime: 0.28,
+  crossDoubleTap: 0.24,
+  crossTime: 0.2,
+  crossSpeedMult: 1.65,
+  crossCooldown: 0.75,
+  crossStealImmunity: 0.22,
 };
 
 export const DUNK = {
@@ -112,11 +141,17 @@ export const DUNK = {
 };
 
 export const DEFENSE = {
-  handBoxHalfW: 30,
+  handBoxHalfW: 26,
   handBoxUp: 34,
-  handBoxDown: 26,
+  handBoxDown: 22,
   /** blocks only count while the shot is rising or within this time of release */
   blockWindow: 0.42,
+  /** a jump only blocks between these times after take-off (~200 ms window) */
+  blockActiveFrom: 0.05,
+  blockActiveTo: 0.26,
+  /** after landing from a defensive jump: no jumping, slower movement */
+  blockRecovery: 0.42,
+  blockRecoveryMoveMult: 0.6,
   blockVx: 330,
   blockVy: 120,
   stealReachX: 60,
@@ -129,18 +164,65 @@ export const DEFENSE = {
 
 export const MATCH = {
   pointsToWin: 5,
-  scoreFreeze: 1.25,
-  readyTime: 0.7,
-  collapseDelay: 0.12,
-  collapseDuration: 0.42,
+  /** V3: whole between-points transition is ~1.1 s (was ~2 s) */
+  scoreFreeze: 0.55,
+  readyTime: 0.6,
+  collapseDelay: 0.08,
+  collapseDuration: 0.38,
   /** final basket slow motion */
   finalSlowMo: 0.35,
   finalSlowMoTime: 0.9,
 };
 
 export const CPU_DIFFICULTY = {
-  easy: { reaction: 0.38, meterNoise: 0.16, stealChance: 0.15, blockChance: 0.25, dunkChance: 0.1, shootRange: [160, 520], aggression: 0.5 },
-  normal: { reaction: 0.22, meterNoise: 0.075, stealChance: 0.35, blockChance: 0.55, dunkChance: 0.35, shootRange: [120, 420], aggression: 0.75 },
-  hard: { reaction: 0.12, meterNoise: 0.035, stealChance: 0.6, blockChance: 0.8, dunkChance: 0.55, shootRange: [90, 360], aggression: 1 },
+  easy: { reaction: 0.36, meterNoise: 0.16, stealChance: 0.15, blockChance: 0.3, blockTiming: 0.09, dunkChance: 0.12, shootRange: [160, 520], aggression: 0.5, fakeChance: 0.05, quickChance: 0.25, comboDelay: 0.42, comboMistake: 0.22, itemGreed: 0.4 },
+  normal: { reaction: 0.2, meterNoise: 0.075, stealChance: 0.32, blockChance: 0.55, blockTiming: 0.05, dunkChance: 0.35, shootRange: [120, 440], aggression: 0.75, fakeChance: 0.18, quickChance: 0.45, comboDelay: 0.3, comboMistake: 0.1, itemGreed: 0.7 },
+  hard: { reaction: 0.11, meterNoise: 0.035, stealChance: 0.5, blockChance: 0.75, blockTiming: 0.025, dunkChance: 0.5, shootRange: [90, 380], aggression: 1, fakeChance: 0.3, quickChance: 0.6, comboDelay: 0.2, comboMistake: 0.04, itemGreed: 0.9 },
 } as const;
 export type Difficulty = keyof typeof CPU_DIFFICULTY;
+
+export type GameMode = 'classic' | 'chaos' | 'mayhem';
+
+/** What each mode turns on. Everything else comes from the base values above. */
+export const MODES: Record<GameMode, {
+  name: string; tagline: string; pointsToWin: number; modifiers: boolean; powerUps: boolean; ultimate: boolean;
+  speedMult: number; powerUpEvery: [number, number]; noRulesChance: number; ultCooldown: number; crumbleMult: number;
+}> = {
+  classic: { name: 'CLASSIC', tagline: 'Pure basketball. The court still breaks.', pointsToWin: 5, modifiers: false, powerUps: false, ultimate: false, speedMult: 1, powerUpEvery: [0, 0], noRulesChance: 0, ultCooldown: 0, crumbleMult: 1 },
+  chaos: { name: 'CHAOS', tagline: 'New rules every point. Power-ups. Ultimates.', pointsToWin: 7, modifiers: true, powerUps: true, ultimate: true, speedMult: 1, powerUpEvery: [7, 11], noRulesChance: 0.12, ultCooldown: 24, crumbleMult: 1 },
+  mayhem: { name: 'MAYHEM', tagline: 'Faster, wilder, more of everything.', pointsToWin: 9, modifiers: true, powerUps: true, ultimate: true, speedMult: 1.1, powerUpEvery: [4, 6.5], noRulesChance: 0.45, ultCooldown: 14, crumbleMult: 0.65 },
+};
+
+export const POWERUPS = {
+  life: 9,
+  firstSpawn: [3.5, 5.5] as [number, number],
+  floatHeight: 72,
+  radius: 22,
+  minPlayerDistance: 110,
+  durations: { turbo: 6, spring: 6, magnet: 7, ghost: 6, freeze: 3.2 },
+  turboSpeed: 1.3, turboAccel: 1.4,
+  springJump: 1.18, springAir: 1.5,
+  magnetReach: 46, magnetPull: 1600, magnetRange: 210,
+  freezeScale: 0.35,
+  repairTime: 0.8,
+};
+
+export const ULT = {
+  /** Collapse Ball can appear once this many points have been scored in total */
+  minTotalPoints: 2,
+  spawnDelay: [2.5, 5.5] as [number, number],
+  life: 11,
+  floatHeight: 105,
+  radius: 26,
+  comboLength: [4, 6] as [number, number],
+  /** seconds per required input (+ a small base) */
+  comboPerInput: 0.5,
+  comboBase: 0.25,
+  touchComboMult: 1.25,
+  mistakesAllowed: 1,
+  mistakePenalty: 0.35,
+  launchTime: 0.95,
+  slamAt: 0.78,
+  failTime: 0.75,
+  points: 2,
+};

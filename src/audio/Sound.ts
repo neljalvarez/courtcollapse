@@ -220,6 +220,71 @@ class SoundEngine {
         this.tone('sawtooth', 294, 277, t + 0.32, 0.3, 0.06);
         this.tone('sawtooth', 277, 196, t + 0.64, 0.7, 0.06);
         break;
+      case 'modifier':
+        this.hiss(t, 0.35, 0.18, 'bandpass', 400, 3000, 1.2, undefined, 0.02);
+        [392, 523.25, 659.25].forEach((f, i) => this.tone('square', f, f, t + 0.08 + i * 0.06, 0.18, 0.06));
+        break;
+      case 'itemSpawn':
+        [1046.5, 1318.5, 1568].forEach((f, i) => this.tone('sine', f, f, t + i * 0.05, 0.14, 0.07));
+        break;
+      case 'itemCollect':
+        [659.25, 880, 1174.7, 1568].forEach((f, i) => this.tone('triangle', f, f, t + i * 0.04, 0.12, 0.1));
+        break;
+      case 'effectEnd':
+        this.tone('sine', 880, 440, t, 0.18, 0.06);
+        break;
+      case 'collapseSpawn':
+        this.tone('sawtooth', 110, 220, t, 0.6, 0.06, undefined, 0.2);
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone('triangle', f, f, t + 0.1 + i * 0.07, 0.25, 0.08));
+        break;
+      case 'ultReady':
+        [523.25, 783.99, 1046.5].forEach((f, i) => this.tone('square', f, f, t + i * 0.07, 0.2, 0.08));
+        this.hiss(t, 0.5, 0.12, 'highpass', 3000, 8000, 0.7, undefined, 0.05);
+        break;
+      case 'ultStart':
+        this.tone('sawtooth', 80, 320, t, 0.55, 0.12, undefined, 0.05);
+        this.hiss(t, 0.6, 0.25, 'bandpass', 300, 4000, 1, undefined, 0.1);
+        break;
+      case 'comboHit': {
+        const f = 440 * Math.pow(2, Math.min(8, k * 2) / 12);
+        this.tone('square', f, f, t, 0.08, 0.1);
+        this.tone('sine', f * 2, f * 2, t, 0.1, 0.06);
+        this.tone('sine', 120, 60, t, 0.08, 0.3);
+        break;
+      }
+      case 'comboMiss':
+        this.tone('sawtooth', 160, 110, t, 0.18, 0.1);
+        break;
+      case 'ultFail':
+        this.tone('sawtooth', 300, 280, t, 0.18, 0.06);
+        this.tone('sawtooth', 270, 160, t + 0.2, 0.5, 0.06);
+        break;
+      case 'ultSlam':
+        this.tone('sine', 70, 25, t, 0.9, 1);
+        this.hiss(t, 0.8, 0.6, 'lowpass', 900, 80, 1, undefined, 0.01);
+        for (const f of [440, 660, 990, 1320]) this.tone('square', f, f * 0.94, t, 0.5, 0.05);
+        break;
+      case 'doubleJump':
+        this.hiss(t, 0.14, 0.12, 'bandpass', 1500, 4000, 2);
+        this.tone('sine', 520, 900, t, 0.1, 0.07);
+        break;
+      case 'quick':
+        this.hiss(t, 0.1, 0.16, 'bandpass', 1200, 2600, 1.5);
+        break;
+      case 'pumpFake':
+        this.hiss(t, 0.12, 0.14, 'bandpass', 700, 1500, 1.5);
+        this.tone('triangle', 330, 260, t + 0.04, 0.1, 0.06);
+        break;
+      case 'crossover':
+        this.hiss(t, 0.07, 0.07, 'bandpass', 2600, 4200, 8);
+        this.hiss(t + 0.05, 0.12, 0.14, 'bandpass', 800, 2200, 1.5);
+        break;
+      case 'crumbleWarn':
+        for (let i = 0; i < 5; i++) this.hiss(t + i * 0.05, 0.02, 0.14, 'bandpass', 1500 + Math.random() * 1500, 900, 3);
+        break;
+      case 'repair':
+        for (let i = 0; i < 6; i++) this.tone('square', 900 + i * 60, 900 + i * 60, t + i * 0.08, 0.03, 0.05);
+        break;
       case 'pad':
         this.tone('sine', 400, 900, t, 0.25, 0.1);
         this.tone('triangle', 1200, 1600, t + 0.05, 0.2, 0.05);

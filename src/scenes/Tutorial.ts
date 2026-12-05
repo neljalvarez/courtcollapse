@@ -12,10 +12,10 @@ const STEPS: Step[] = [
   { title: 'MOVE', hint: 'A  /  D   (or  ←  →)', touchHint: 'Use the arrow buttons' },
   { title: 'JUMP', hint: 'W   (or  ↑ / SPACE)  -  hold for a higher jump', touchHint: 'Tap the up button' },
   { title: 'GRAB THE BALL', hint: 'Just run into it' },
-  { title: 'SHOOT', hint: 'HOLD  S  (or ↓) to charge - let go in the GREEN zone.  Closer = easier!', touchHint: 'Hold the ball button, let go in the GREEN' },
+  { title: 'SHOOT', hint: 'TAP S for a quick shot up close  ·  HOLD S and let go in the GREEN for a perfect one', touchHint: 'Tap the ball button up close, or hold and let go in the GREEN' },
   { title: 'EVERY BUCKET BREAKS THE COURT!', hint: 'The tile you shot from is gone for the rest of the match' },
   { title: 'JUMP THE GAP', hint: 'Run at the edge and jump across' },
-  { title: "YOU'RE READY!", hint: 'Tip: press shoot WITHOUT the ball to steal, jump in front of a shot to block, and press shoot in the air near the rim to DUNK' },
+  { title: "YOU'RE READY!", hint: 'W while charging = pump fake  ·  double-tap a direction = crossover  ·  shoot in the air near the rim = DUNK  ·  grab the COLLAPSE BALL and press E for an ultimate' },
 ];
 
 /** Interactive 30-60 s tutorial that teaches by doing, on a solo court. */

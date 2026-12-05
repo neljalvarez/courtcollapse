@@ -1,20 +1,26 @@
 import Phaser from 'phaser';
 import { Sound } from '../audio/Sound';
 import { CHARACTERS } from '../config/characters';
-import { BALL, MATCH, SIM, VIEW } from '../config/gameplay';
+import { MATCH, MODES, SIM, VIEW } from '../config/gameplay';
 import { CourtView, DEPTH } from '../render/CourtView';
 import { Effects } from '../render/Effects';
 import { PlayerView } from '../render/PlayerView';
-import { ART, setupCamera } from '../render/scale';
+import { ART, RS, setupCamera } from '../render/scale';
 import { CPUController } from '../sim/CPU';
-import { GameEvent, Input, World } from '../sim/World';
-import { Hud, TouchControls } from '../ui/Hud';
+import { GameEvent, Input, Item, World } from '../sim/World';
+import { modifierById } from '../sim/modifiers';
+import { ComboHud, Hud, ModifierChip, TouchControls, UltBadges } from '../ui/Hud';
 import { comic, PAL } from '../ui/ui';
 import { getSettings, matchSetup, setSettings } from '../util/settings';
 import { Tutorial } from './Tutorial';
+import { POWER_NAMES, POWER_COLORS } from '../art/itemArt';
 import type { HeadMeta } from '../render/Rig';
 
-type Keys = Record<'w' | 'a' | 's' | 'd' | 'up' | 'down' | 'left' | 'right' | 'space', Phaser.Input.Keyboard.Key>;
+type Keys = Record<'w' | 'a' | 's' | 'd' | 'e' | 'up' | 'down' | 'left' | 'right' | 'space' | 'shift', Phaser.Input.Keyboard.Key>;
+
+const ULT_NAMES = { jet: 'SKYBREAKER', brick: 'EARTHSHAKER' } as const;
+
+interface ItemView { c: Phaser.GameObjects.Container; ring?: Phaser.GameObjects.Image; sparks: Phaser.GameObjects.Arc[]; }
 
 export class MatchScene extends Phaser.Scene {
   world!: World;
@@ -25,7 +31,10 @@ export class MatchScene extends Phaser.Scene {
   private ballArrow!: Phaser.GameObjects.Triangle;
   private trail: { x: number; y: number }[] = [];
   fx!: Effects;
-  private hud!: Hud;
+  hud!: Hud;
+  private chip!: ModifierChip;
+  private ultBadges!: UltBadges;
+  private combo!: ComboHud;
   private touch!: TouchControls;
   private keys!: Keys;
   private cpu: CPUController | null = null;
@@ -33,12 +42,19 @@ export class MatchScene extends Phaser.Scene {
   private hitstop = 0;
   private slowmo = 0;
   private banner!: Phaser.GameObjects.Text;
+  private sub!: Phaser.GameObjects.Text;
   private hint?: Phaser.GameObjects.Container;
   private tutorial: Tutorial | null = null;
+  private itemViews = new Map<number, ItemView>();
   private lastVx = [0, 0];
   private resultsShown = false;
   private lastNow = 0;
+  private framed = false;
+  private chars: readonly ['jet' | 'brick', 'jet' | 'brick'] = ['jet', 'brick'];
   private visHandler = () => { if (document.hidden) this.openPause(); };
+  /** Phaser can't tell left and right Shift apart, so track Right Shift from the raw key code */
+  private rshift = false;
+  private keyHandler = (e: KeyboardEvent) => { if (e.code === 'ShiftRight') this.rshift = e.type === 'keydown'; };
 
   constructor() { super('Match'); }
 
@@ -47,37 +63,52 @@ export class MatchScene extends Phaser.Scene {
     const setup = matchSetup;
     const tut = setup.mode === 'tutorial';
     this.cameras.main.fadeIn(200, 24, 27, 40);
-    this.world = new World(tut ? { active: [true, false], pointsToWin: 99 } : {});
+    const touch = this.sys.game.device.input.touch || new URLSearchParams(location.search).has('touch');
+    this.world = new World(tut ? { active: [true, false], pointsToWin: 99, mode: 'classic' }
+      : { mode: setup.gameMode, seed: (Date.now() & 0xffffff) + 1, touchCombo: [touch, setup.mode === 'versus' ? false : false] });
     this.court = new CourtView(this, this.world);
     this.fx = new Effects(this);
     const labels: [string, string] = setup.mode === 'cpu' ? ['P1', 'CPU'] : ['P1', 'P2'];
-    const chars = tut ? (['jet', 'brick'] as const) : setup.chars;
+    this.chars = tut ? (['jet', 'brick'] as const) : setup.chars;
     const heads = this.cache.json.get('heads') as Record<string, HeadMeta[]>;
-    this.views = [0, 1].map((i) => new PlayerView(this, this.world, i as 0 | 1, chars[i], labels[i], heads[chars[i]]));
+    this.views = [0, 1].map((i) => new PlayerView(this, this.world, i as 0 | 1, this.chars[i], labels[i], heads[this.chars[i]]));
     this.ball = this.add.image(0, 0, 'ball').setDepth(DEPTH.ball).setScale(ART);
     this.ballTrail = this.add.graphics().setDepth(DEPTH.ball - 1);
     this.ballArrow = this.add.triangle(0, 14, 0, 12, 10, 0, 20, 12, 0xf88a24).setStrokeStyle(3, 0x252330).setDepth(DEPTH.hud).setVisible(false);
-    this.hud = new Hud(this, [chars[0], chars[1]], labels, () => this.openPause(), tut);
+    this.hud = new Hud(this, [this.chars[0], this.chars[1]], labels, () => this.openPause(), tut, this.world.pointsToWin);
+    this.chip = new ModifierChip(this);
     this.touch = new TouchControls(this, new URLSearchParams(location.search).has('touch'));
-    this.banner = comic(this, VIEW.w / 2, 250, '', 84, '#FFF5E7', 10).setDepth(DEPTH.fx + 5).setVisible(false);
+    const keyLabels: [string, string] = [this.touch.visible ? 'TAP ULT' : 'PRESS  E', setup.mode === 'cpu' ? '' : 'R-SHIFT'];
+    this.ultBadges = new UltBadges(this, keyLabels);
+    this.combo = new ComboHud(this);
+    this.banner = comic(this, VIEW.w / 2, 230, '', 76, '#FFF5E7', 10).setDepth(DEPTH.fx + 5).setVisible(false);
+    this.sub = comic(this, VIEW.w / 2, 285, '', 24, '#FFF5E7', 5).setDepth(DEPTH.fx + 5).setVisible(false);
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
-    this.keys = kb.addKeys({ w: K.W, a: K.A, s: K.S, d: K.D, up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT, space: K.SPACE }) as Keys;
+    this.keys = kb.addKeys({ w: K.W, a: K.A, s: K.S, d: K.D, e: K.E, up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT, space: K.SPACE, shift: K.SHIFT }) as Keys;
     kb.addCapture([K.UP, K.DOWN, K.LEFT, K.RIGHT, K.SPACE]);
     kb.on('keydown-ESC', () => this.openPause());
     kb.on('keydown-P', () => this.openPause());
 
     this.cpu = setup.mode === 'cpu' ? new CPUController(1, setup.difficulty, (Date.now() & 0xffff) + 1) : null;
     this.tutorial = tut ? new Tutorial(this, this.world) : null;
-    this.acc = 0; this.hitstop = 0; this.slowmo = 0; this.resultsShown = false; this.lastNow = 0;
+    this.acc = 0; this.hitstop = 0; this.slowmo = 0; this.resultsShown = false; this.lastNow = 0; this.framed = false;
+    this.itemViews.clear();
     this.events.on('resume', () => { this.lastNow = 0; });
     this.trail = [];
     if (!tut && !this.touch.visible && (getSettings().matchesPlayed ?? 0) < 3) this.showControlsHint();
     Sound.music('match');
     Sound.setIntensity(0);
     document.addEventListener('visibilitychange', this.visHandler);
-    this.events.once('shutdown', () => document.removeEventListener('visibilitychange', this.visHandler));
+    window.addEventListener('keydown', this.keyHandler);
+    window.addEventListener('keyup', this.keyHandler);
+    this.events.once('shutdown', () => {
+      document.removeEventListener('visibilitychange', this.visHandler);
+      window.removeEventListener('keydown', this.keyHandler);
+      window.removeEventListener('keyup', this.keyHandler);
+      this.cameras.main.setZoom(RS);
+    });
     this.handleEvents(this.world.drainEvents());
   }
 
@@ -85,11 +116,12 @@ export class MatchScene extends Phaser.Scene {
   private showControlsHint(): void {
     const c = this.add.container(VIEW.w / 2, VIEW.h - 34).setDepth(DEPTH.hud);
     const g = this.add.graphics();
-    g.fillStyle(PAL.uiDark, 0.92).fillRoundedRect(-300, -22, 600, 44, 12);
-    g.lineStyle(3, PAL.outline).strokeRoundedRect(-300, -22, 600, 44, 12);
+    g.fillStyle(PAL.uiDark, 0.92).fillRoundedRect(-330, -22, 660, 44, 12);
+    g.lineStyle(3, PAL.outline).strokeRoundedRect(-330, -22, 660, 44, 12);
     const versus = matchSetup.mode === 'versus';
-    const txt = versus ? 'P1  A D move  W jump  S shoot      P2  ← → move  ↑ jump  ↓ shoot' : 'A D  MOVE      W  JUMP      S  SHOOT (HOLD, RELEASE)';
-    c.add([g, comic(this, 0, 1, txt, versus ? 19 : 22, '#FFF5E7', 0)]);
+    const txt = versus ? 'P1  A D  W jump  S shoot  E ult        P2  ← →  ↑ jump  ↓ shoot  R-SHIFT ult'
+      : 'A D MOVE    W JUMP    TAP S QUICK SHOT    HOLD S TIMED SHOT    E ULT';
+    c.add([g, comic(this, 0, 1, txt, versus ? 18 : 20, '#FFF5E7', 0)]);
     this.hint = c;
   }
 
@@ -112,13 +144,13 @@ export class MatchScene extends Phaser.Scene {
         right: k.d.isDown || (solo && k.right.isDown) || t.right,
         jump: k.w.isDown || (solo && (k.up.isDown || k.space.isDown)) || t.jump,
         shoot: k.s.isDown || (solo && k.down.isDown) || t.shoot,
+        ult: k.e.isDown || !!t.ult || (solo && this.rshift),
       };
     }
-    return { left: k.left.isDown, right: k.right.isDown, jump: k.up.isDown, shoot: k.down.isDown };
+    return { left: k.left.isDown, right: k.right.isDown, jump: k.up.isDown, shoot: k.down.isDown, ult: this.rshift };
   }
 
   update(): void {
-    // fixed-step simulation driven by real elapsed time
     const now = performance.now();
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 1 / 60;
     this.lastNow = now;
@@ -146,13 +178,15 @@ export class MatchScene extends Phaser.Scene {
 
   private render(dt: number): void {
     const w = this.world;
-    this.court.update(this.time.now / 1000, getSettings().reducedMotion);
+    const t = this.time.now / 1000;
+    this.court.update(t, getSettings().reducedMotion);
     for (const v of this.views) v.update(dt);
     this.fx.update(dt);
     for (const p of w.players) {
       if (p.grounded && Math.abs(p.vx) > 150 && Math.sign(p.vx) !== Math.sign(this.lastVx[p.idx]) && this.lastVx[p.idx] !== 0) Sound.play('squeak');
       this.lastVx[p.idx] = p.vx;
     }
+    this.renderItems(t);
     // the one and only basketball
     const b = w.ball;
     let bx = b.x, by = b.y, visible = true;
@@ -160,21 +194,78 @@ export class MatchScene extends Phaser.Scene {
       const pos = this.views[b.owner].ballPos;
       if (pos) { bx = pos.x; by = pos.y; } else visible = false;
     }
-    this.ball.setVisible(visible).setPosition(bx, by);
-    if (b.owner < 0) this.ball.rotation += (b.vx / BALL.radius) * dt;
+    if (w.ult && w.ult.player === b.owner && !this.views[b.owner].ballPos) visible = false;
+    const r = w.cfg.b.radius;
+    this.ball.setVisible(visible).setPosition(bx, by).setScale(ART * r / 14).setTint(w.cfg.ballTint);
+    if (b.owner < 0) this.ball.rotation += (b.vx / r) * dt * (w.ballSlowT > 0 && b.state === 'loose' ? 0.35 : 1);
     else this.ball.rotation += dt * 4 * w.players[b.owner as 0 | 1].facing;
     this.ballTrail.clear();
+    if (w.ballSlowT > 0 && b.state === 'loose') this.ballTrail.lineStyle(4, 0x8fd3ff, 0.9).strokeCircle(bx, by, r + 6);
     if (b.state === 'flight' || (b.state === 'scored' && this.trail.length)) {
       this.trail.push({ x: bx, y: by });
       if (this.trail.length > 9) this.trail.shift();
       const col = b.perfect ? 0x83e96c : 0xfff5e7;
       for (let i = 1; i < this.trail.length; i++) {
         const a = i / this.trail.length;
-        this.ballTrail.lineStyle(a * (b.perfect ? 12 : 7), col, a * (b.perfect ? 0.6 : 0.25));
+        this.ballTrail.lineStyle(a * (b.perfect ? 12 : 7) * r / 14, col, a * (b.perfect ? 0.6 : 0.25));
         this.ballTrail.lineBetween(this.trail[i - 1].x, this.trail[i - 1].y, this.trail[i].x, this.trail[i].y);
       }
     } else this.trail = [];
     this.ballArrow.setVisible(visible && by < -12).setX(Phaser.Math.Clamp(bx, 20, VIEW.w - 20));
+    // HUD bits
+    const owns: [boolean, boolean] = [b.owner === 0, b.owner === 1];
+    this.ultBadges.update(t, [w.players[0].ultCharge, w.players[1].ultCharge], owns);
+    this.touch.setContext(w.players[0].ultCharge && owns[0] && w.phase === 'play', !!w.ult && w.ult.player === 0 && w.ult.stage === 'combo');
+    if (w.ult && w.ult.stage === 'combo') this.combo.update(w.ult.seq, w.ult.idx, w.ult.timeLeft, w.ult.total, w.ult.mistakes, t);
+  }
+
+  /** Power-up tokens bob gently; the Collapse Ball gets a spinning flame ring and a few sparks. */
+  private renderItems(t: number): void {
+    const w = this.world;
+    const live = new Set(w.items.map((i) => i.id));
+    for (const [id, v] of this.itemViews) if (!live.has(id)) { v.c.destroy(); this.itemViews.delete(id); }
+    for (const it of w.items) {
+      let v = this.itemViews.get(it.id);
+      if (!v) v = this.makeItemView(it);
+      const bob = Math.sin(t * 3 + it.id) * 5;
+      v.c.setPosition(it.x, it.y + bob);
+      const left = it.life - it.age;
+      v.c.setAlpha(left < 2 ? 0.35 + 0.65 * Math.abs(Math.sin(t * 10)) : 1);
+      if (v.ring) v.ring.rotation += 0.03;
+      v.sparks.forEach((s, i) => { const a = t * 2.2 + (i / v!.sparks.length) * Math.PI * 2; s.setPosition(Math.cos(a) * 40, Math.sin(a) * 40 * 0.6); });
+    }
+  }
+
+  private makeItemView(it: Item): ItemView {
+    const c = this.add.container(it.x, it.y).setDepth(DEPTH.ball - 2);
+    const v: ItemView = { c, sparks: [] };
+    if (it.kind === 'collapse') {
+      v.ring = this.add.image(0, 0, 'flame_ring').setScale(ART * 0.95);
+      const orb = this.add.image(0, 0, 'collapse_ball').setScale(ART * 0.95);
+      for (let i = 0; i < 5; i++) v.sparks.push(this.add.circle(0, 0, 3.5, 0xffd04a).setStrokeStyle(1.5, 0x252330));
+      c.add([v.ring, orb, ...v.sparks]);
+    } else {
+      c.add(this.add.image(0, 0, `pu_${it.kind}`).setScale(ART * 0.95));
+    }
+    c.setScale(0.2);
+    this.tweens.add({ targets: c, scale: 1, duration: 260, ease: 'Back.out' });
+    this.itemViews.set(it.id, v);
+    return v;
+  }
+
+  /** Short camera push-in on the ultimate, always restored to the exact framing afterwards. */
+  private frame(on: boolean, x = 640, y = 360): void {
+    const cam = this.cameras.main;
+    if (getSettings().reducedMotion) return;
+    if (on && !this.framed) {
+      this.framed = true;
+      cam.zoomTo(RS * 1.06, 220, 'Sine.easeOut', true);
+      cam.pan(Phaser.Math.Clamp(x, 610, 670), Phaser.Math.Clamp(y, 345, 375), 220, 'Sine.easeOut', true);
+    } else if (!on && this.framed) {
+      this.framed = false;
+      cam.zoomTo(RS, 200, 'Sine.easeOut', true);
+      cam.pan(VIEW.w / 2, VIEW.h / 2, 200, 'Sine.easeOut', true);
+    }
   }
 
   // ------------------------------------------------------------ events -> feedback
@@ -183,20 +274,24 @@ export class MatchScene extends Phaser.Scene {
     for (const e of evs) {
       this.tutorial?.onEvent(e);
       const p = typeof e.player === 'number' ? this.world.players[e.player] : null;
+      const pi = e.player as 0 | 1;
       switch (e.type) {
         case 'jump': Sound.play('jump'); break;
+        case 'doubleJump': Sound.play('doubleJump'); this.views[pi].spinOnce(); this.fx.dust(e.x as number, (e.y as number) + 4, 0.5); break;
         case 'land': Sound.play('land', (e.speed as number) / 900); if (p && (e.speed as number) > 700) this.fx.dust(p.x, p.y, 0.6); break;
         case 'floor': case 'wall': Sound.play('bounce', (e.impact as number) / 600); break;
         case 'rim': Sound.play('rim', (e.impact as number) / 700); break;
         case 'board': Sound.play('board', (e.impact as number) / 700); break;
         case 'shot':
-          Sound.play('shot');
+          Sound.play(e.shot === 'quick' ? 'quick' : 'shot');
           if (e.perfect && p) {
             Sound.play('perfect');
-            this.fx.perfectRing(this.world.ball.x, this.world.ball.y);
-            this.fx.callout('PERFECT', p.x, p.y - 210, '#83E96C', 34, -4);
+            this.fx.perfectRing(e.x as number, e.y as number);
+            this.fx.callout('PERFECT RELEASE!', p.x, p.y - 220, '#83E96C', 30, -4);
           }
           break;
+        case 'pumpFake': Sound.play('pumpFake'); if (p) this.fx.callout('PUMP FAKE', p.x, p.y - 215, '#FFF5E7', 24, 3); break;
+        case 'crossover': Sound.play('crossover'); if (p) { this.fx.dust(p.x, p.y, 0.55); this.fx.callout('CROSSOVER', p.x, p.y - 215, '#FFF5E7', 24, -3); } break;
         case 'swipe': Sound.play('swipe'); break;
         case 'steal':
           Sound.play('steal');
@@ -204,7 +299,7 @@ export class MatchScene extends Phaser.Scene {
           break;
         case 'block':
           Sound.play('block');
-          this.fx.callout(e.stuff ? 'STUFFED!' : 'BLOCK!', e.x as number, (e.y as number) - 50, '#FFD04A', 48, 5);
+          this.fx.callout(e.stuff ? 'STUFFED!' : 'BLOCKED!', e.x as number, (e.y as number) - 50, '#FFD04A', 48, 5);
           this.fx.burst(e.x as number, e.y as number, 0.7);
           this.hitstop = 0.04;
           break;
@@ -221,22 +316,99 @@ export class MatchScene extends Phaser.Scene {
           Sound.play('collapse');
           this.fx.shatter(e.x0 as number, e.x1 as number, e.y as number);
           break;
+        case 'crumbleWarn': Sound.play('crumbleWarn'); this.fx.callout('!', e.x as number, (e.y as number) - 40, '#FFD04A', 40, 0); break;
+        case 'repairStart': Sound.play('repair'); break;
+        case 'repaired': this.fx.dust((e.x0 as number) + 48, e.y as number, 0.8); this.fx.callout('REPAIRED!', (e.x0 as number) + 48, (e.y as number) - 50, '#FFD04A', 28, 0); break;
         case 'pad':
           Sound.play('pad');
           this.fx.callout('STEPPING PAD', e.x as number, (e.y as number) - 60, '#FFD04A', 26, 0);
           break;
+        case 'itemSpawn': {
+          const k = e.kind as string;
+          Sound.play(k === 'collapse' ? 'collapseSpawn' : 'itemSpawn');
+          if (k === 'collapse') this.fx.callout('COLLAPSE BALL!', e.x as number, (e.y as number) - 60, '#FFB02E', 38, -3);
+          break;
+        }
+        case 'itemCollect': {
+          const k = e.kind as string;
+          if (k === 'collapse') {
+            Sound.play('ultReady');
+            this.fx.callout('ULTIMATE READY!', e.x as number, (e.y as number) - 70, '#FFB02E', 40, -3);
+            this.views[pi].rig.root.setAlpha(1);
+            this.flashPlayer(pi);
+          } else {
+            Sound.play('itemCollect');
+            this.fx.callout(POWER_NAMES[k] + '!', e.x as number, (e.y as number) - 50, '#' + POWER_COLORS[k].toString(16).padStart(6, '0'), 30, 0);
+          }
+          break;
+        }
+        case 'effectEnd': Sound.play('effectEnd'); break;
+        case 'ultStart': {
+          Sound.play('ultStart');
+          const ch = this.chars[pi];
+          const keys = this.isTouchPlayer(pi) ? 'USE THE ON-SCREEN BUTTONS' : pi === 0 ? 'W A S D' : '↑ ← ↓ →';
+          this.combo.show(ULT_NAMES[ch] + '!', CHARACTERS[ch].css, matchSetup.mode === 'cpu' && pi === 1 ? '' : keys);
+          if (p) this.frame(true, p.x, p.y - 100);
+          this.fx.burst(p!.x, p!.y - 80, 1.4);
+          break;
+        }
+        case 'comboHit': Sound.play('comboHit', (e.idx as number) / 2); this.fx.shake(2, 60); break;
+        case 'comboMiss': Sound.play('comboMiss'); break;
+        case 'ultLaunch':
+          this.combo.hide(e.success ? 'ok' : 'fail');
+          if (e.success) Sound.play('jump');
+          break;
+        case 'ultFail': Sound.play('ultFail'); Sound.play('rim', 1); this.fx.callout('CLANK!', e.x as number, (e.y as number) - 40, '#FF5A4D', 44, 6); break;
+        case 'ultSlam': {
+          Sound.play('ultSlam');
+          this.hitstop = getSettings().reducedMotion ? 0 : 0.12;
+          this.fx.shake(14, 320);
+          this.fx.burst(e.x as number, e.y as number, 1.8);
+          this.fx.burst(e.x as number, e.y as number, 1.1);
+          this.fx.callout(ULT_NAMES[this.chars[pi]] + '!', e.x as number + (this.world.players[pi].attack === 'right' ? -180 : 180), (e.y as number) - 90, CHARACTERS[this.chars[pi]].css, 58, -5);
+          this.frame(false);
+          break;
+        }
+        case 'ultEnd': this.frame(false); break;
         case 'falling': Sound.play('fall'); break;
         case 'fall': Sound.play('groan', 0.35); break;
         case 'respawn': Sound.play('respawn'); break;
-        case 'ready': this.showBanner('READY', '#FFF5E7'); Sound.play('count'); break;
-        case 'matchStart': this.showBanner('READY', '#FFF5E7'); Sound.play('count'); this.hud.setScore([0, 0]); break;
-        case 'go': this.showBanner('GO!', '#CBE739', 420); Sound.play('go'); break;
+        case 'round': this.onRound(e); break;
+        case 'ready': Sound.play('count'); break;
+        case 'matchStart': this.hud.setScore([0, 0]); break;
+        case 'go': this.showBanner('GO!', '#CBE739', '', 380); Sound.play('go'); break;
         case 'ballOut': Sound.play('whistle'); break;
-        case 'shotClock': Sound.play('whistle'); this.fx.callout('SHOT CLOCK', VIEW.w / 2, 200, '#FFD04A', 36, 0); break;
+        case 'shotClock':
+          Sound.play('whistle');
+          this.fx.callout(e.potato ? 'TOO HOT!' : 'SHOT CLOCK', VIEW.w / 2, 200, '#FFD04A', 36, 0);
+          break;
         case 'ballReset': Sound.play('whistle'); break;
         case 'matchOver': this.onMatchOver(); break;
       }
     }
+  }
+
+  private isTouchPlayer(i: number): boolean { return i === 0 && this.touch.visible; }
+
+  private flashPlayer(i: 0 | 1): void {
+    const r = this.views[i].rig.root;
+    this.tweens.add({ targets: r, alpha: 0.4, duration: 70, yoyo: true, repeat: 3 });
+  }
+
+  /** New round: announce the modifier (short), tint the sky, update the HUD chip. */
+  private onRound(e: GameEvent): void {
+    const ids = (e.parts as string[]) ?? [];
+    const head = modifierById(e.id as string)!;
+    const mods = ids.map((id) => modifierById(id)!);
+    const tint = mods.length ? mods[mods.length - 1].tint : 0x000000;
+    this.court.setTint(tint, mods.length ? 0.18 : 0);
+    if (!MODES[this.world.mode].modifiers) { this.showBanner('READY', '#FFF5E7', '', 450); return; }
+    const icons = mods.length ? mods.map((m) => m.id) : ['normal'];
+    const name = mods.length > 1 ? `${mods[0].name} + ${mods[1].name}` : head.name;
+    this.chip.set(mods.length > 1 ? 'NO RULES' : head.name, icons, head.color);
+    const desc = mods.length > 1 ? name : head.desc;
+    this.showBanner(head.name + (head.id === 'normal' ? '' : '!'), '#' + head.color.toString(16).padStart(6, '0'), desc, 700);
+    if (!e.opening) Sound.play('modifier');
   }
 
   private onScore(e: GameEvent): void {
@@ -245,12 +417,12 @@ export class MatchScene extends Phaser.Scene {
     this.hud.setScore(e.score as [number, number], e.player as 0 | 1);
     this.court.swishNet(side, !!e.dunk);
     Sound.play('swish');
-    if (e.dunk || e.final) Sound.play('cheer', 0.6);
-    const txt = e.dunk ? 'DUNK!' : e.perfect && e.swish ? 'PERFECT SWISH!' : e.swish ? 'SWISH!' : 'BUCKET!';
-    const col = e.dunk ? '#FF782D' : e.perfect ? '#83E96C' : '#FFF5E7';
-    this.fx.callout(txt, h.x + (side === 'left' ? 150 : -150), h.y - 80, col, e.dunk ? 56 : 46, side === 'left' ? -6 : 6);
+    if (e.dunk || e.final) Sound.play('cheer', e.ultimate ? 1 : 0.6);
+    const txt = e.ultimate ? '+2 POINTS!' : e.dunk ? 'DUNK!' : e.perfect && e.swish ? 'PERFECT SWISH!' : e.swish ? 'SWISH!' : 'BUCKET!';
+    const col = e.ultimate ? '#FFB02E' : e.dunk ? '#FF782D' : e.perfect ? '#83E96C' : '#FFF5E7';
+    this.fx.callout(txt, h.x + (side === 'left' ? 160 : -160), h.y - (e.ultimate ? 20 : 80), col, e.dunk ? 52 : 44, side === 'left' ? -6 : 6);
     if (this.hint) { const hint = this.hint; this.hint = undefined; this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() }); }
-    Sound.setIntensity(Math.max(...(e.score as number[])) / MATCH.pointsToWin);
+    Sound.setIntensity(Math.max(...(e.score as number[])) / this.world.pointsToWin);
     if (e.final) this.slowmo = MATCH.finalSlowMoTime;
   }
 
@@ -259,23 +431,25 @@ export class MatchScene extends Phaser.Scene {
     const human = matchSetup.mode !== 'cpu' || w.winner === 0;
     Sound.play(human ? 'victory' : 'defeat');
     Sound.setIntensity(0);
+    this.frame(false);
     setSettings({ matchesPlayed: (getSettings().matchesPlayed ?? 0) + 1 });
     if (this.resultsShown) return;
     this.resultsShown = true;
     this.time.delayedCall(1100, () => {
       this.scene.launch('Results', {
-        winner: w.winner, score: [...w.score], chars: [...matchSetup.chars],
-        stats: w.players.map((p) => ({ ...p.stats })), mode: matchSetup.mode,
+        winner: w.winner, score: [...w.score], chars: [...this.chars],
+        stats: w.players.map((p) => ({ ...p.stats })), mode: matchSetup.mode, gameMode: w.mode,
       });
     });
   }
 
-  showBanner(text: string, color: string, ms = 600): void {
-    const b = this.banner;
-    this.tweens.killTweensOf(b);
+  showBanner(text: string, color: string, sub = '', ms = 600): void {
+    const b = this.banner, s = this.sub;
+    this.tweens.killTweensOf([b, s]);
     b.setText(text).setColor(color).setVisible(true).setAlpha(1).setScale(0.5).setAngle(-3);
+    s.setText(sub).setVisible(!!sub).setAlpha(1);
     this.tweens.add({ targets: b, scale: 1, duration: 160, ease: 'Back.out' });
-    this.tweens.add({ targets: b, alpha: 0, delay: ms, duration: 200, onComplete: () => b.setVisible(false) });
+    this.tweens.add({ targets: [b, s], alpha: 0, delay: ms, duration: 200, onComplete: () => { b.setVisible(false); s.setVisible(false); } });
   }
 }
 
