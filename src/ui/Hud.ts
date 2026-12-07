@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { headPortrait } from '../render/Rig';
+import type { Expr } from '../art/characterArt';
 import { CHARACTERS, CharId } from '../config/characters';
 import { MATCH, VIEW } from '../config/gameplay';
 import { DEPTH } from '../render/CourtView';
@@ -6,12 +8,23 @@ import { Input } from '../sim/World';
 import { comic, PAL } from './ui';
 import { ART } from '../render/scale';
 
-/** Minimal top-of-screen scoreboard: face, name, score, first-to-5 pips, pause. */
+/** One shape language for every HUD element: rounded slab, hard drop shadow, one outline weight. */
+export function slabShape(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, fill: number, r = 10, alpha = 1): void {
+  g.fillStyle(0x000000, 0.28).fillRoundedRect(x, y + 4, w, h, r);
+  g.fillStyle(fill, alpha).fillRoundedRect(x, y, w, h, r);
+  g.lineStyle(2.6, PAL.outline, 1).strokeRoundedRect(x, y, w, h, r);
+}
+
+/**
+ * Scoreboard: a centre slab with both scores and the target, a name plate per
+ * player with a portrait popping out of a round badge, and first-to-N pips.
+ */
 export class Hud {
   scores: Phaser.GameObjects.Text[] = [];
   private pips: Phaser.GameObjects.Graphics;
   private root: Phaser.GameObjects.Container;
   private sides: Phaser.GameObjects.Container[] = [];
+  private heads: Phaser.GameObjects.Container[] = [];
   pauseBtn: Phaser.GameObjects.Container;
   private score: [number, number] = [0, 0];
 
@@ -20,51 +33,60 @@ export class Hud {
     this.root = scene.add.container(0, 0).setDepth(DEPTH.hud);
     const g = scene.add.graphics();
     this.root.add(g);
-    // centre plaque
-    g.fillStyle(0x000000, 0.3).fillRoundedRect(cx - 62 + 4, 20 + 5, 124, 30, 8);
-    g.fillStyle(PAL.uiDark, 1).fillRoundedRect(cx - 62, 20, 124, 30, 8);
-    g.lineStyle(3, PAL.outline).strokeRoundedRect(cx - 62, 20, 124, 30, 8);
-    this.root.add(comic(scene, cx, 36, `FIRST TO ${target}`, 20, '#FFF5E7', 0));
+    // centre slab: both scores and the target
+    slabShape(g, cx - 82, 12, 164, 56, PAL.uiDark, 12, 0.96);
+    g.fillStyle(0x2a2e40, 1).fillRect(cx - 1, 20, 2, 40);
+    for (const i of [0, 1] as const) {
+      const sx = cx + (i ? 40 : -40);
+      const t = comic(scene, sx, 39, '0', 44, '#FFF5E7', 0);
+      this.scores[i] = t;
+      this.root.add(t);
+      g.fillStyle(CHARACTERS[chars[i]].color, 1).fillRoundedRect(sx - 18, 60, 36, 4, 2);
+    }
+    this.root.add(comic(scene, cx, 82, `FIRST TO ${target}`, 15, '#FFF5E7', 4));
     this.pips = scene.add.graphics();
     this.root.add(this.pips);
     for (const i of [0, 1] as const) {
       const s = i === 0 ? -1 : 1;
       const def = CHARACTERS[chars[i]];
-      const side = scene.add.container(cx + s * 72, 0);
+      const side = scene.add.container(0, 0);
       const sg = scene.add.graphics();
-      // name plate (slanted) + score box
-      const plate = (x0: number, w: number, h: number, y: number, col: number) => {
-        const sk = 10;
-        const pts = [[x0 + sk, y], [x0 + w, y], [x0 + w - sk, y + h], [x0, y + h]].map(([x, yy]) => new Phaser.Math.Vector2(x, yy));
-        sg.fillStyle(0x000000, 0.3).fillPoints(pts.map((p) => p.clone().add({ x: 4, y: 5 })), true);
-        sg.fillStyle(col, 1).fillPoints(pts, true);
-        sg.lineStyle(3, PAL.outline).strokePoints(pts, true);
-      };
-      const boxX = s < 0 ? -64 : 0;
-      plate(boxX, 64, 58, 8, PAL.uiDark);
-      const nameX = s < 0 ? -64 - 150 : 64;
-      plate(nameX, 150, 40, 14, def.color);
+      // slanted name plate in the character's colour
+      const x0 = s < 0 ? cx - 96 - 190 : cx + 96, w = 190, y0 = 18, h = 42, sk = 12;
+      const pts = (dx: number, dy: number) => [[x0 + sk, y0], [x0 + w, y0], [x0 + w - sk, y0 + h], [x0, y0 + h]].map(([x, y]) => new Phaser.Math.Vector2(x + dx, y + dy));
+      sg.fillStyle(0x000000, 0.28).fillPoints(pts(0, 4), true);
+      sg.fillStyle(def.color, 1).fillPoints(pts(0, 0), true);
+      sg.fillStyle(0xffffff, 0.16).fillPoints([[x0 + sk, y0], [x0 + w, y0], [x0 + w - 3, y0 + 10], [x0 + sk - 3, y0 + 10]].map(([x, y]) => new Phaser.Math.Vector2(x, y)), true);
+      sg.lineStyle(2.6, PAL.outline).strokePoints(pts(0, 0), true);
+      // round portrait badge at the outer end
+      const bx = s < 0 ? x0 + 4 : x0 + w - 4, by = 40;
+      sg.fillStyle(0x000000, 0.28).fillCircle(bx, by + 4, 31);
+      sg.fillStyle(PAL.uiDark, 1).fillCircle(bx, by, 31);
+      sg.lineStyle(4, def.color, 1).strokeCircle(bx, by, 27);
+      sg.lineStyle(2.6, PAL.outline, 1).strokeCircle(bx, by, 31);
       side.add(sg);
-      const score = comic(scene, boxX + 32, 37, '0', 46, '#FFF5E7', 0);
-      this.scores[i] = score;
-      side.add(score);
-      side.add(comic(scene, nameX + 75 + s * 12, 34, def.name, 30, '#FFF5E7', 5));
-      side.add(comic(scene, nameX + 75 + s * 12, 64, labels[i], 15, def.css, 4));
-      const head = scene.add.image(s < 0 ? nameX - 4 : nameX + 154, 34, `${def.id}_head_0_ui`).setScale(ART * 0.9).setFlipX(s > 0);
+      const head = headPortrait(scene, def.id, 'confident', 0.6).setPosition(bx + s * 2, by + 26);
+      head.setScale(s < 0 ? 0.6 : -0.6, 0.6);
+      this.heads.push(head);
       side.add(head);
+      const nameX = s < 0 ? x0 + w / 2 + 14 : x0 + w / 2 - 14;
+      side.add(comic(scene, nameX, 39, def.name, 30, '#FFF5E7', 5));
+      // small P1 / P2 / CPU tag under the plate
+      const tag = comic(scene, nameX + s * 34, 66, labels[i], 13, '#FFF5E7', 0);
+      const tg = scene.add.graphics();
+      slabShape(tg, nameX + s * 34 - tag.width / 2 - 8, 57, tag.width + 16, 18, PAL.uiDark, 9);
+      side.add([tg, tag]);
       if (solo && i === 1) side.setVisible(false);
       this.sides.push(side);
       this.root.add(side);
     }
     this.drawPips();
     // pause button
-    const pb = scene.add.container(VIEW.w - 42, 40).setDepth(DEPTH.hud);
+    const pb = scene.add.container(VIEW.w - 40, 40).setDepth(DEPTH.hud);
     const pg = scene.add.graphics();
-    pg.fillStyle(0x000000, 0.3).fillRoundedRect(-22 + 3, -22 + 4, 44, 44, 9);
-    pg.fillStyle(PAL.uiDark, 1).fillRoundedRect(-22, -22, 44, 44, 9);
-    pg.lineStyle(3, PAL.outline).strokeRoundedRect(-22, -22, 44, 44, 9);
-    pg.fillStyle(PAL.uiWhite, 1).fillRoundedRect(-9, -11, 6, 22, 2).fillRoundedRect(3, -11, 6, 22, 2);
-    pb.add(pg).setSize(44, 44).setInteractive({ useHandCursor: true }).on('pointerdown', onPause);
+    slabShape(pg, -22, -22, 44, 44, PAL.uiDark, 12, 0.96);
+    pg.fillStyle(PAL.uiWhite, 1).fillRoundedRect(-8, -10, 5.5, 20, 2).fillRoundedRect(2.5, -10, 5.5, 20, 2);
+    pb.add(pg).setSize(48, 48).setInteractive({ useHandCursor: true }).on('pointerdown', onPause);
     this.pauseBtn = pb;
   }
 
@@ -74,15 +96,23 @@ export class Hud {
     for (const i of [0, 1] as const) {
       const s = i === 0 ? -1 : 1;
       const col = CHARACTERS[this.chars[i]].color;
-      // pips sit under the centre plaque, one row per player
-      const n = Math.min(this.target, 9), step = n > 5 ? 7 : 11, r = n > 5 ? 3.2 : 4.5;
+      const n = Math.min(this.target, 9), step = n > 7 ? 8 : 9.5, r = 3.4;
       for (let k = 0; k < n; k++) {
-        const x = cx + s * 10 + s * k * step;
-        const y = 62;
-        g.fillStyle(k < this.score[i] ? col : 0x3a3f55, 1).fillCircle(x, y, r);
-        g.lineStyle(2, PAL.outline).strokeCircle(x, y, r);
+        const x = cx + s * 62 + s * k * step;
+        g.fillStyle(k < this.score[i] ? col : 0x2a2e40, 1).fillCircle(x, 82, r);
+        g.lineStyle(1.8, PAL.outline).strokeCircle(x, 82, r);
       }
     }
+  }
+
+  /** Swap a portrait's expression (scoring, ultimates). */
+  setFace(i: 0 | 1, expr: Expr): void {
+    const old = this.heads[i];
+    const s = old.scaleX;
+    const head = headPortrait(this.scene, this.chars[i], expr, 0.6).setPosition(old.x, old.y);
+    head.setScale(s, 0.6);
+    this.sides[i].replace(old, head, true);
+    this.heads[i] = head;
   }
 
   setScore(score: [number, number], bump?: 0 | 1): void {
@@ -91,7 +121,10 @@ export class Hud {
     this.drawPips();
     if (bump !== undefined) {
       const t = this.scores[bump];
-      this.scene.tweens.add({ targets: t, scale: 1.5, duration: 110, yoyo: true, ease: 'Back.out' });
+      this.scene.tweens.add({ targets: t, scale: 1.45, duration: 110, yoyo: true, ease: 'Back.out' });
+      this.setFace(bump, 'celebrating');
+      this.setFace((1 - bump) as 0 | 1, 'frustrated');
+      this.scene.time.delayedCall(1400, () => { if (this.heads[0]?.active) { this.setFace(0, 'confident'); this.setFace(1, 'confident'); } });
     }
   }
 }
@@ -168,7 +201,7 @@ export class TouchControls {
 export class ModifierChip {
   private c: Phaser.GameObjects.Container;
   constructor(private scene: Phaser.Scene) {
-    this.c = scene.add.container(VIEW.w / 2, 96).setDepth(DEPTH.hud).setVisible(false);
+    this.c = scene.add.container(VIEW.w / 2, 114).setDepth(DEPTH.hud).setVisible(false);
   }
   set(name: string, icons: string[], color: number): void {
     this.c.removeAll(true);
@@ -176,9 +209,7 @@ export class ModifierChip {
     const txt = comic(this.scene, 0, 0, name, 20, '#' + color.toString(16).padStart(6, '0'), 4);
     const w = txt.width + 30 + icons.length * 26;
     const g = this.scene.add.graphics();
-    g.fillStyle(0x000000, 0.3).fillRoundedRect(-w / 2 + 3, -15 + 4, w, 30, 15);
-    g.fillStyle(PAL.uiDark, 0.95).fillRoundedRect(-w / 2, -15, w, 30, 15);
-    g.lineStyle(3, PAL.outline).strokeRoundedRect(-w / 2, -15, w, 30, 15);
+    slabShape(g, -w / 2, -14, w, 28, PAL.uiDark, 12, 0.94);
     this.c.add(g);
     icons.forEach((id, i) => this.c.add(this.scene.add.image(-w / 2 + 18 + i * 26, 0, `mod_${id}`).setScale(ART * 0.55)));
     txt.setX(-w / 2 + 14 + icons.length * 26 + txt.width / 2);
@@ -195,14 +226,12 @@ export class UltBadges {
   constructor(private scene: Phaser.Scene, keyLabels: [string, string]) {
     for (const i of [0, 1] as const) {
       const s = i === 0 ? -1 : 1;
-      const c = scene.add.container(VIEW.w / 2 + s * 330, 108).setDepth(DEPTH.hud).setVisible(false);
+      const c = scene.add.container(VIEW.w / 2 + s * 190, 96).setDepth(DEPTH.hud).setVisible(false);
       const g = scene.add.graphics();
-      g.fillStyle(0x000000, 0.3).fillRoundedRect(-62 + 3, -14 + 4, 124, 28, 14);
-      g.fillStyle(0xffb02e, 1).fillRoundedRect(-62, -14, 124, 28, 14);
-      g.lineStyle(3, PAL.outline).strokeRoundedRect(-62, -14, 124, 28, 14);
-      const ball = scene.add.image(-46, 0, 'collapse_ball').setScale(ART * 0.42);
-      const t = comic(scene, 8, 1, 'ULT READY', 18, '#181B28', 0);
-      const key = comic(scene, 0, 30, keyLabels[i], 16, '#FFF5E7', 4);
+      slabShape(g, -58, -13, 116, 26, 0xffc647, 12);
+      const ball = scene.add.image(-44, 0, 'collapse_ball').setScale(ART * 0.4);
+      const t = comic(scene, 8, 1, 'ULT READY', 17, '#20212B', 0);
+      const key = comic(scene, 0, 28, keyLabels[i], 15, '#FFF5E7', 4);
       c.add([g, ball, t, key]);
       this.badges.push(c); this.keys.push(key);
     }

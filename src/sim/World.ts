@@ -655,9 +655,9 @@ export class World {
   }
 
   private handsNear(p: Player, x: number, y: number, r: number): boolean {
-    const top = p.y - this.cfg.p.height;
-    const bx0 = p.x - DEFENSE.handBoxHalfW, bx1 = p.x + DEFENSE.handBoxHalfW;
-    const by0 = top - DEFENSE.handBoxUp, by1 = top + DEFENSE.handBoxDown;
+    const hx = p.x + p.facing * DEFENSE.handBoxForward;
+    const bx0 = hx - DEFENSE.handBoxHalfW, bx1 = hx + DEFENSE.handBoxHalfW;
+    const by0 = p.y - DEFENSE.handBoxTop, by1 = p.y - DEFENSE.handBoxBottom;
     const cx = clamp(x, bx0, bx1), cy = clamp(y, by0, by1);
     return (cx - x) ** 2 + (cy - y) ** 2 < r * r;
   }

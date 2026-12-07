@@ -8,16 +8,18 @@ import { HOOPS } from '../config/courts';
 export interface SvgArt { key: string; w: number; h: number; body: string; }
 
 export const C = {
-  // background
-  sky: '#72769C', navy: '#272D45', skyline: '#525B80', sunset: '#E7A18A',
+  // V4 palette
+  outline: '#20212B', cream: '#F4E9D8', asphalt: '#353944', cityPurple: '#777C9C', peach: '#E9AB8B',
+  jetTeal: '#17B5B4', jetTealDk: '#0E8889', jetOrange: '#FF8035', brickMag: '#DA347E', brickMagDk: '#A9205E', brickLime: '#C5E43C',
+  ball: '#F58C35', ballDk: '#C9631F', ballHi: '#FFB774', gold: '#FFC647',
   // court
-  concrete: '#D8C7AE', concreteTop: '#E7DAC4', concreteShadow: '#A99A88', outline: '#252330', steel: '#454858', steelHi: '#5C6074',
-  // characters
-  jetTeal: '#19B8BA', jetTealDk: '#118A8C', jetOrange: '#FF782D', brickMag: '#D92B77', brickMagDk: '#A81D5B', brickLime: '#CBE739',
-  // gameplay
-  ball: '#F88A24', ballDk: '#D2681A', perfect: '#83E96C', warn: '#FFD04A', uiDark: '#181B28', uiWhite: '#FFF5E7',
+  court: '#D6C9B2', courtHi: '#EDE3D1', courtDk: '#BBAC92', courtKey: '#C9BBA2',
+  slab: '#5E6484', slabHi: '#6F7697', slabDk: '#474C69', steel: '#2D3143', steelHi: '#454A60',
+  // ui (kept for existing callers)
+  navy: '#272D45', uiDark: '#181B28', uiWhite: '#FFF5E7', perfect: '#83E96C', warn: '#FFC647',
 };
 const OL = C.outline;
+const OW = 2.6;
 
 const art = (key: string, w: number, h: number, body: string): SvgArt => ({ key, w, h, body });
 
@@ -28,181 +30,226 @@ function rng(seed: number) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
+/**
+ * Rooftop at sunset, four calm layers: sky, distant skyline, the rooftop's own
+ * parapet and fence, and the drop below the court. Lower contrast than the
+ * characters and the ball; nothing in the middle of the screen; nothing that
+ * looks like something you could stand on.
+ */
 export function rooftopBackground(): SvgArt {
   const W = VIEW.w, H = VIEW.h, floor = COURT.floorY;
-  const r = rng(7);
-  let skyline = '';
-  let x = -10;
-  while (x < W + 10) {
-    const w = 40 + Math.floor(r() * 70);
-    const top = 300 + Math.floor(r() * 120);
-    skyline += `<rect x="${x}" y="${top}" width="${w - 3}" height="${floor - top}" fill="${C.skyline}"/>`;
-    if (r() < 0.35) skyline += `<rect x="${x + w * 0.25}" y="${top - 18}" width="${w * 0.3}" height="18" fill="${C.skyline}"/>`;
-    for (let wy = top + 14; wy < 440; wy += 22) for (let wx = x + 8; wx < x + w - 14; wx += 16)
-      if (r() < 0.12) skyline += `<rect x="${wx}" y="${wy}" width="6" height="8" fill="#6B7399"/>`;
-    x += w;
-  }
-  // a second, nearer and slightly darker row
-  let skyline2 = '';
-  x = -30;
-  while (x < W + 10) {
-    const w = 70 + Math.floor(r() * 90);
-    const top = 380 + Math.floor(r() * 50);
-    skyline2 += `<rect x="${x}" y="${top}" width="${w - 4}" height="${floor - top}" fill="#4A5275"/>`;
-    x += w;
-  }
-  // chain-link fence (low contrast)
-  const fenceTop = 418, fenceBot = 470;
-  let fence = `<g opacity="0.55">`;
-  for (let fx = -20; fx < W + 40; fx += 14) {
-    fence += `<line x1="${fx}" y1="${fenceTop}" x2="${fx + 52}" y2="${fenceBot}" stroke="#5F6589" stroke-width="1.4"/>`;
-    fence += `<line x1="${fx + 52}" y1="${fenceTop}" x2="${fx}" y2="${fenceBot}" stroke="#5F6589" stroke-width="1.4"/>`;
-  }
-  fence += `</g>`;
-  for (let fx = 40; fx < W; fx += 160) fence += `<rect x="${fx}" y="${fenceTop - 6}" width="7" height="${fenceBot - fenceTop + 6}" fill="#555B7E"/>`;
-  fence += `<rect x="0" y="${fenceTop - 8}" width="${W}" height="6" fill="#555B7E"/>`;
-  // low wall behind the court, plain, with two faded tags
-  const wallTop = fenceBot, wallBot = floor + 6;
-  const wall = `<rect x="0" y="${wallTop}" width="${W}" height="${wallBot - wallTop}" fill="#5B5E80"/>
-    <rect x="0" y="${wallTop}" width="${W}" height="5" fill="#666A8C"/>
-    ${[200, 520, 840, 1160].map((wx) => `<rect x="${wx}" y="${wallTop}" width="2" height="${wallBot - wallTop}" fill="#53567A"/>`).join('')}
-    <g opacity="0.32" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
-      <path d="M262 ${wallTop + 54} l10 -30 l14 18 l12 -24 l12 24 l14 -18 l10 30 z" stroke="#E7B56A"/>
-      <path d="M1010 ${wallTop + 20} l8 18 l20 2 l-15 13 l5 20 l-18 -11 l-18 11 l5 -20 l-15 -13 l20 -2 z" stroke="#D97AA8"/>
+  const r = rng(11);
+  const skyline = (seed: number, y0: number, y1: number, fill: string, minW: number, maxW: number, quietMid: boolean) => {
+    const rr = rng(seed);
+    let out = '', x = -20;
+    while (x < W + 20) {
+      const w = minW + Math.floor(rr() * (maxW - minW));
+      const mid = Math.abs(x + w / 2 - W / 2) < 260 && quietMid;
+      const top = Math.round(y0 + rr() * (y1 - y0) + (mid ? 28 : 0));
+      out += `<rect x="${x}" y="${top}" width="${w + 1}" height="${floor - top + 2}" fill="${fill}"/>`;
+      if (rr() < 0.3) out += `<rect x="${x + w * 0.2}" y="${top - 14}" width="${w * 0.35}" height="16" fill="${fill}"/>`;
+      if (rr() < 0.18) out += `<rect x="${x + w * 0.6}" y="${top - 34}" width="2.5" height="34" fill="${fill}"/>`;
+      x += w;
+    }
+    return out;
+  };
+  const tower = (x: number, y: number, fill: string) => `<g fill="${fill}">
+      <path d="M${x - 22} ${y} Q${x - 22} ${y - 34} ${x} ${y - 40} Q${x + 22} ${y - 34} ${x + 22} ${y} Z"/>
+      <path d="M${x - 26} ${y - 44} L${x} ${y - 58} L${x + 26} ${y - 44} Z"/>
+      <rect x="${x - 18}" y="${y}" width="3" height="40"/><rect x="${x + 15}" y="${y}" width="3" height="40"/><rect x="${x - 2}" y="${y}" width="3" height="40"/>
+      <path d="M${x - 17} ${y + 8} L${x + 17} ${y + 32} M${x + 17} ${y + 8} L${x - 17} ${y + 32}" stroke="${fill}" stroke-width="2"/></g>`;
+  const clouds = [[170, 150, 1.1], [1120, 120, 0.9], [420, 210, 0.7]].map(([cx, cy, k]) =>
+    `<path transform="translate(${cx} ${cy}) scale(${k})" d="M-90 10 Q-86 -8 -60 -6 Q-52 -26 -24 -22 Q-8 -40 22 -28 Q46 -36 58 -14 Q90 -14 92 10 Z" fill="#B79BB0" opacity="0.35"/>`).join('');
+  // the rooftop: parapet wall with a cap, a faint chain-link fence above it
+  const pTop = 470;
+  let mesh = '';
+  for (let fx = -40; fx < W + 40; fx += 16) mesh += `M${fx} ${pTop - 58} L${fx + 58} ${pTop} M${fx + 58} ${pTop - 58} L${fx} ${pTop} `;
+  const posts = [60, 300, 540, 780, 1020, 1240].map((x) => `<rect x="${x}" y="${pTop - 64}" width="5" height="64" fill="#5D6185"/>`).join('');
+  const parapet = `<path d="${mesh}" stroke="#6E7396" stroke-width="1.2" opacity="0.55" fill="none"/>
+    <rect x="0" y="${pTop - 66}" width="${W}" height="4" fill="#5D6185"/>${posts}
+    <rect x="0" y="${pTop}" width="${W}" height="${floor - pTop + 4}" fill="#4E5275"/>
+    <rect x="0" y="${pTop}" width="${W}" height="7" fill="#5C6085"/>
+    <rect x="0" y="${pTop + 7}" width="${W}" height="2" fill="#444867"/>
+    ${[160, 400, 640, 880, 1120].map((x) => `<rect x="${x}" y="${pTop + 9}" width="2" height="${floor - pTop}" fill="#474B6C"/>`).join('')}
+    <g opacity="0.22" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M232 ${pTop + 52} l9 -26 l13 15 l11 -22 l11 22 l13 -15 l9 26 z" stroke="${C.jetOrange}"/>
+      <path d="M1030 ${pTop + 16} l7 16 l17 2 l-13 11 l4 17 l-15 -9 l-15 9 l4 -17 l-13 -11 l17 -2 z" stroke="${C.brickMag}"/>
     </g>`;
-  // void below the court: the drop off the roof, darker with distant blocks
+  // below the court: the drop, dark and quiet so gaps read as gaps
   let below = `<rect x="0" y="${floor}" width="${W}" height="${H - floor}" fill="url(#voidg)"/>`;
-  x = -20;
+  let x = -20;
   while (x < W) {
-    const w = 60 + Math.floor(r() * 100);
-    const top = floor + 60 + Math.floor(r() * 60);
-    below += `<rect x="${x}" y="${top}" width="${w - 6}" height="${H - top}" fill="#232843"/>`;
-    for (let wy = top + 12; wy < H; wy += 20) for (let wx = x + 8; wx < x + w - 14; wx += 15)
-      if (r() < 0.1) below += `<rect x="${wx}" y="${wy}" width="5" height="7" fill="#3B4366"/>`;
+    const w = 70 + Math.floor(r() * 110);
+    const top = floor + 70 + Math.floor(r() * 50);
+    below += `<rect x="${x}" y="${top}" width="${w - 8}" height="${H - top}" fill="#1B1E30"/>`;
+    for (let wy = top + 14; wy < H; wy += 22) for (let wx = x + 10; wx < x + w - 16; wx += 18)
+      if (r() < 0.07) below += `<rect x="${wx}" y="${wy}" width="5" height="7" fill="#3A3F5E"/>`;
     x += w;
   }
-  const clouds = [[160, 140, 1], [520, 96, 0.8], [930, 160, 1.1], [1170, 80, 0.7]].map(([cx, cy, s]) =>
-    `<g transform="translate(${cx} ${cy}) scale(${s})" fill="#B48E9F" opacity="0.55"><ellipse cx="0" cy="0" rx="70" ry="16"/><ellipse cx="-22" cy="-10" rx="30" ry="16"/><ellipse cx="18" cy="-14" rx="34" ry="18"/></g>`).join('');
   const body = `<defs>
       <linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#6C6F98"/><stop offset="0.45" stop-color="#8F84A6"/><stop offset="0.78" stop-color="${C.sunset}"/><stop offset="1" stop-color="#E9B597"/>
+        <stop offset="0" stop-color="#5D628A"/><stop offset="0.42" stop-color="#857FA4"/><stop offset="0.74" stop-color="#CF9D93"/><stop offset="0.9" stop-color="${C.peach}"/>
       </linearGradient>
-      <linearGradient id="voidg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#313858"/><stop offset="1" stop-color="${C.navy}"/></linearGradient>
+      <linearGradient id="voidg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2E47"/><stop offset="1" stop-color="#14172A"/></linearGradient>
     </defs>
     <rect width="${W}" height="${floor}" fill="url(#skyg)"/>
-    <circle cx="760" cy="330" r="54" fill="#F2C3A0" opacity="0.7"/>
-    ${clouds}${skyline}${skyline2}${fence}${wall}${below}`;
+    <circle cx="860" cy="372" r="78" fill="#F5CDA8" opacity="0.6"/>
+    <circle cx="860" cy="372" r="110" fill="#F5CDA8" opacity="0.12"/>
+    ${clouds}
+    ${skyline(3, 318, 388, '#9C98B8', 46, 96, true)}
+    ${tower(1010, 352, '#9C98B8')}
+    ${skyline(5, 372, 420, '#7E80A3', 70, 140, true)}
+    ${tower(236, 398, '#7E80A3')}
+    ${parapet}${below}`;
   return art('bg_rooftop', W, H, body);
 }
 
 // ------------------------------------------------------------------ court
 
-export const TILE = { w: 96, h: 60, floorAt: 10, top: 20 };
+/**
+ * One modular tile system. Every tile is 96 wide with the walkable line 10
+ * below its top edge: an 18-unit court surface strip (seen slightly from
+ * above) and a 26-unit slab face. Neighbouring tiles share one subtle seam;
+ * a tile next to a gap gets a hard edge cap (edgeArt) so the break reads.
+ */
+export const TILE = { w: 96, h: 50, floorAt: 12, top: 24 };
 
-function slab(w: number, h: number, top: number, topFill: string, faceFill: string, shade: string): string {
-  const o = 1.75;
-  return `<rect x="${o}" y="${o}" width="${w - 2 * o}" height="${h - 2 * o}" rx="4" fill="${faceFill}"/>
-    <rect x="${o}" y="${o}" width="${w - 2 * o}" height="${top}" rx="4" fill="${topFill}"/>
-    <rect x="${o + 2}" y="${h - 14}" width="${w - 2 * o - 4}" height="${12 - o}" fill="${shade}"/>
-    <line x1="${o}" y1="${top + o}" x2="${w - o}" y2="${top + o}" stroke="${OL}" stroke-width="2.2"/>
-    <line x1="${o + 5}" y1="${o + 3}" x2="${w - o - 5}" y2="${o + 3}" stroke="#FFF9EE" stroke-width="2" opacity="0.7"/>
-    <rect x="${o}" y="${o}" width="${w - 2 * o}" height="${h - 2 * o}" rx="4" fill="none" stroke="${OL}" stroke-width="3.5"/>`;
+function slab(w: number, opts: { team?: string; face?: string; faceHi?: string; faceDk?: string } = {}): string {
+  const top = TILE.top, h = TILE.h;
+  const face = opts.face ?? C.slab, faceHi = opts.faceHi ?? C.slabHi, faceDk = opts.faceDk ?? C.slabDk;
+  return `
+    <rect x="0" y="0" width="${w}" height="${top}" fill="${C.court}"/>
+    <rect x="0" y="${top - 5}" width="${w}" height="5" fill="${C.courtHi}"/>
+    <rect x="0" y="0" width="${w}" height="4" fill="${C.courtDk}"/>
+    ${opts.team ? `<rect x="0" y="6" width="${w}" height="9" fill="${opts.team}" opacity="0.9"/>` : ''}
+    <rect x="0" y="${top}" width="${w}" height="${h - top}" fill="${face}"/>
+    <rect x="0" y="${top}" width="${w}" height="4" fill="${faceHi}"/>
+    <rect x="0" y="${h - 7}" width="${w}" height="7" fill="${faceDk}"/>
+    <line x1="0" y1="${top}" x2="${w}" y2="${top}" stroke="${OL}" stroke-width="2.2"/>
+    <line x1="0" y1="1.3" x2="${w}" y2="1.3" stroke="${OL}" stroke-width="${OW}"/>
+    <line x1="0" y1="${h - 1.3}" x2="${w}" y2="${h - 1.3}" stroke="${OL}" stroke-width="${OW}"/>
+    <line x1="0.6" y1="2" x2="0.6" y2="${top}" stroke="${C.courtDk}" stroke-width="1.2"/>
+    <line x1="${w - 0.6}" y1="2" x2="${w - 0.6}" y2="${top}" stroke="${C.courtDk}" stroke-width="1.2"/>
+    <line x1="0.7" y1="${top}" x2="0.7" y2="${h}" stroke="#3A3F58" stroke-width="1.4"/>
+    <line x1="${w - 0.7}" y1="${top}" x2="${w - 0.7}" y2="${h}" stroke="#3A3F58" stroke-width="1.4"/>`;
 }
 
 export function tileArt(variant: number): SvgArt {
-  const r = rng(100 + variant);
-  let specks = '';
-  for (let i = 0; i < 5; i++) specks += `<circle cx="${10 + r() * 76}" cy="${TILE.top + 8 + r() * 22}" r="${1 + r() * 1.4}" fill="#BFAF98"/>`;
-  return art(`tile_${variant}`, TILE.w, TILE.h, slab(TILE.w, TILE.h, TILE.top, C.concreteTop, C.concrete, C.concreteShadow) + specks);
+  const r = rng(200 + variant);
+  let marks = '';
+  // a few bolts on the slab face and faint scuffs on the surface: same layout family, slightly varied
+  for (const bx of [10, 86]) marks += `<circle cx="${bx}" cy="${TILE.top + 12}" r="2" fill="#3A3F58"/><circle cx="${bx - 0.6}" cy="${TILE.top + 11.4}" r="0.8" fill="#8A90AE"/>`;
+  for (let i = 0; i < 2; i++) marks += `<path d="M${14 + r() * 60} ${5 + r() * 7} l${6 + r() * 8} ${r() * 2 - 1}" stroke="${C.courtDk}" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>`;
+  return art(`tile_${variant}`, TILE.w, TILE.h, slab(TILE.w) + marks);
+}
+
+/** Hard edge shown on a tile side that borders a gap (left edge; mirrored for the right). */
+export function edgeArt(): SvgArt {
+  const h = TILE.h;
+  return art('tile_edge', 8, h, `<rect x="0" y="0" width="5" height="${h}" fill="#2A2D3E"/><line x1="1.3" y1="0" x2="1.3" y2="${h}" stroke="${OL}" stroke-width="${OW}"/>
+    <line x1="3.6" y1="3" x2="3.6" y2="${TILE.top - 3}" stroke="${C.courtDk}" stroke-width="1.6"/>`);
 }
 
 export function crackArt(stage: 1 | 2): SvgArt {
-  const s = `stroke="${OL}" stroke-width="${stage === 1 ? 2.2 : 2.6}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
-  const a = `<path d="M30 3 L36 12 L32 20 L40 30 L37 41" ${s}/><path d="M36 12 L48 15" ${s}/>`;
-  const b = `<path d="M64 4 L58 14 L66 22 L60 34 L68 46 L64 56" ${s}/><path d="M58 14 L46 18 L40 30" ${s}/><path d="M60 34 L78 36 L86 30" ${s}/><path d="M20 22 L28 34 L22 48" ${s}/>
-    <path d="M40 30 L60 34 L56 44 L42 42 Z" fill="#B9A991" stroke="${OL}" stroke-width="2"/>`;
+  const s = (w: number) => `stroke="${OL}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+  const hi = `stroke="${C.courtHi}" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"`;
+  const a = `<path d="M34 1 L39 8 L35 14 L42 22 L38 32 L43 44" ${s(2.2)}/><path d="M39 8 L50 10" ${s(1.8)}/><path d="M35.8 2 L40.6 8.6" ${hi}/>`;
+  const b = `<path d="M66 1 L60 9 L67 16 L61 26 L69 36 L65 45" ${s(2.4)}/><path d="M60 9 L49 12 L42 22" ${s(2.2)}/><path d="M61 26 L78 28 L88 22" ${s(2)}/><path d="M18 3 L24 14 L18 26 L24 40" ${s(2.2)}/>
+    <path d="M42 22 L61 26 L58 36 L44 34 Z" fill="#2A2D3E" stroke="${OL}" stroke-width="1.8" stroke-linejoin="round"/>`;
   return art(`crack_${stage}`, TILE.w, TILE.h, stage === 1 ? a : a + b);
 }
 
 export function supportArt(): SvgArt {
-  const w = TILE.w, h = 70;
+  const w = TILE.w, h = 60;
   return art('tile_support', w, h, `
-    <rect x="10" y="0" width="${w - 20}" height="10" rx="2" fill="${C.steel}" stroke="${OL}" stroke-width="3"/>
-    <rect x="${w / 2 - 7}" y="6" width="14" height="${h - 8}" fill="${C.steel}" stroke="${OL}" stroke-width="3"/>
-    <line x1="${w / 2 - 3}" y1="10" x2="${w / 2 - 3}" y2="${h - 4}" stroke="${C.steelHi}" stroke-width="3"/>
-    <path d="M16 9 L${w / 2 - 6} 44" stroke="${C.steel}" stroke-width="7" stroke-linecap="round"/>
-    <path d="M${w - 16} 9 L${w / 2 + 6} 44" stroke="${C.steel}" stroke-width="7" stroke-linecap="round"/>
-    <path d="M16 9 L${w / 2 - 6} 44 M${w - 16} 9 L${w / 2 + 6} 44" stroke="${OL}" stroke-width="1.6" fill="none" opacity="0.6"/>`);
+    <g fill="${C.steel}" stroke="${OL}" stroke-width="2.2" stroke-linejoin="round">
+      <rect x="14" y="0" width="${w - 28}" height="7" rx="1.5"/>
+      <path d="M${w / 2 - 6} 6 L${w / 2 + 6} 6 L${w / 2 + 5} ${h} L${w / 2 - 5} ${h} Z"/>
+      <path d="M18 6 L${w / 2 - 5} 38 L${w / 2 - 5} 30 L28 6 Z"/>
+      <path d="M${w - 18} 6 L${w / 2 + 5} 38 L${w / 2 + 5} 30 L${w - 28} 6 Z"/>
+    </g>
+    <line x1="${w / 2 - 2.5}" y1="9" x2="${w / 2 - 2.5}" y2="${h - 2}" stroke="${C.steelHi}" stroke-width="2"/>`);
 }
 
-/** Permanent end platform with its concrete pillar (left version; mirrored for the right). */
+/** Permanent end platform: same surface, a deeper slab and a concrete pillar to the ground. */
 export function endPlatformArt(side: 'left' | 'right'): SvgArt {
   const w = COURT.permanentWidth, h = VIEW.h - COURT.floorY + TILE.floorAt;
   const team = side === 'left' ? C.jetTeal : C.brickMag;
   const mark = side === 'left'
-    ? `<path d="M${w / 2 - 34} 150 l10 -34 l16 20 l12 -28 l12 28 l16 -20 l10 34 z" fill="none" stroke="${team}" stroke-width="6" stroke-linejoin="round" opacity="0.85"/>`
-    : `<path d="M${w / 2} 104 l10 22 l24 2 l-18 16 l6 24 l-22 -13 l-22 13 l6 -24 l-18 -16 l24 -2 z" fill="none" stroke="${team}" stroke-width="6" stroke-linejoin="round" opacity="0.85"/>`;
-  const pillar = `<rect x="16" y="${TILE.h - 8}" width="${w - 32}" height="${h}" fill="#8A8094" stroke="${OL}" stroke-width="3.5"/>
-    <rect x="22" y="${TILE.h - 2}" width="12" height="${h}" fill="#9A90A4"/>
-    <rect x="${w - 36}" y="${TILE.h - 2}" width="12" height="${h}" fill="#776E82"/>
-    <rect x="16" y="${TILE.h + 6}" width="${w - 32}" height="10" fill="#6E667A"/>${mark}`;
-  const stripe = `<rect x="6" y="${TILE.top + 9}" width="${w - 12}" height="10" fill="${team}" opacity="0.9"/>`;
-  return art(`end_${side}`, w, h, pillar + slab(w, TILE.h, TILE.top, '#E2D5C0', '#CDBEA7', C.concreteShadow) + stripe);
+    ? `<path d="M${w / 2 - 30} 150 l9 -30 l14 18 l11 -26 l11 26 l14 -18 l9 30 z" fill="none" stroke="${team}" stroke-width="5" stroke-linejoin="round" opacity="0.55"/>`
+    : `<path d="M${w / 2} 108 l9 20 l22 2 l-16 14 l5 21 l-20 -12 l-20 12 l5 -21 l-16 -14 l22 -2 z" fill="none" stroke="${team}" stroke-width="5" stroke-linejoin="round" opacity="0.55"/>`;
+  const pillar = `
+    <rect x="18" y="${TILE.h - 4}" width="${w - 36}" height="${h}" fill="#3A3E55" stroke="${OL}" stroke-width="${OW}"/>
+    <rect x="22" y="${TILE.h - 2}" width="12" height="${h}" fill="#464B64"/>
+    <rect x="${w - 36}" y="${TILE.h - 2}" width="14" height="${h}" fill="#30344A"/>
+    <rect x="18" y="${TILE.h + 8}" width="${w - 36}" height="6" fill="#30344A"/>${mark}`;
+  // a deeper slab: the end platforms are visibly stronger than the tiles
+  const deep = `<rect x="0" y="${TILE.h - 2}" width="${w}" height="12" fill="${C.slabDk}" stroke="${OL}" stroke-width="${OW}"/>`;
+  const outer = side === 'left' ? 0.7 : w - 0.7;
+  return art(`end_${side}`, w, h, pillar + deep + slab(w, { team }) + `<line x1="${outer}" y1="0" x2="${outer}" y2="${TILE.h + 10}" stroke="${OL}" stroke-width="${OW}"/>`);
 }
 
-/** All court markings as one strip matching the tiles' top face; each tile shows its own slice. */
+/** All court markings as one strip matching the tiles' surface; each tile shows its own slice. */
 export function courtLinesArt(): SvgArt {
-  const W = VIEW.w, h = TILE.top;
-  const cy = h / 2 + 1;
-  const st = `stroke="#FFF5E7" stroke-width="2.4" fill="none" opacity="0.85"`;
+  const W = VIEW.w, h = TILE.top - 4;
+  const cy = h / 2 + 1.5;
+  const st = `stroke="#FFFDF7" stroke-width="2.4" fill="none" opacity="0.95"`;
   const L = HOOPS.left.cx, R = HOOPS.right.cx;
   return art('court_lines', W, h, `
-    <line x1="${W / 2}" y1="3" x2="${W / 2}" y2="${h - 2}" ${st}/>
-    <ellipse cx="${W / 2}" cy="${cy}" rx="62" ry="6.2" ${st}/>
-    <ellipse cx="${L}" cy="${cy}" rx="330" ry="7.5" ${st}/>
-    <ellipse cx="${R}" cy="${cy}" rx="330" ry="7.5" ${st}/>
-    <line x1="${L + 200}" y1="3" x2="${L + 200}" y2="${h - 2}" ${st}/>
-    <line x1="${R - 200}" y1="3" x2="${R - 200}" y2="${h - 2}" ${st}/>
-    <ellipse cx="${L + 200}" cy="${cy}" rx="46" ry="5.5" ${st}/>
-    <ellipse cx="${R - 200}" cy="${cy}" rx="46" ry="5.5" ${st}/>`);
+    <rect x="${L}" y="4" width="200" height="${h - 5}" fill="${C.jetTeal}" opacity="0.22"/>
+    <rect x="${R - 200}" y="4" width="200" height="${h - 5}" fill="${C.brickMag}" opacity="0.2"/>
+    <ellipse cx="${W / 2}" cy="${cy}" rx="62" ry="${h / 2 - 3}" fill="${C.jetOrange}" opacity="0.18"/>
+    <line x1="${W / 2}" y1="2.5" x2="${W / 2}" y2="${h - 1}" ${st}/>
+    <ellipse cx="${W / 2}" cy="${cy}" rx="62" ry="${h / 2 - 3}" ${st}/>
+    <ellipse cx="${L}" cy="${cy}" rx="330" ry="${h / 2 - 1.5}" ${st}/>
+    <ellipse cx="${R}" cy="${cy}" rx="330" ry="${h / 2 - 1.5}" ${st}/>
+    <line x1="${L + 200}" y1="2.5" x2="${L + 200}" y2="${h - 1}" ${st}/>
+    <line x1="${R - 200}" y1="2.5" x2="${R - 200}" y2="${h - 1}" ${st}/>
+    <ellipse cx="${L + 200}" cy="${cy}" rx="44" ry="${h / 2 - 3.5}" ${st}/>
+    <ellipse cx="${R - 200}" cy="${cy}" rx="44" ry="${h / 2 - 3.5}" ${st}/>`);
 }
 
 export function rescuePadArt(): SvgArt {
-  const w = COURT.rescuePadWidth, h = 26;
+  const w = COURT.rescuePadWidth, h = 24;
   let stripes = '';
-  for (let i = -2; i < w / 10 + 2; i++) stripes += `<path d="M${i * 14} 4 l10 0 l-8 10 l-10 0 z" fill="${C.uiDark}"/>`;
+  for (let i = -2; i < w / 10 + 2; i++) stripes += `<path d="M${i * 14} 3 l9 0 l-7 9 l-9 0 z" fill="${OL}"/>`;
   return art('rescue_pad', w, h, `
-    <defs><clipPath id="padc"><rect x="2" y="2" width="${w - 4}" height="12" rx="3"/></clipPath></defs>
-    <rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="4" fill="${C.steel}"/>
-    <rect x="2" y="2" width="${w - 4}" height="12" rx="3" fill="${C.warn}"/>
+    <defs><clipPath id="padc"><rect x="2" y="2" width="${w - 4}" height="10" rx="2"/></clipPath></defs>
+    <rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="3" fill="${C.steel}"/>
+    <rect x="2" y="2" width="${w - 4}" height="10" rx="2" fill="${C.gold}"/>
     <g clip-path="url(#padc)">${stripes}</g>
-    <rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="4" fill="none" stroke="${OL}" stroke-width="3"/>`);
+    <rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="3" fill="none" stroke="${OL}" stroke-width="${OW}"/>`);
 }
 
 // ------------------------------------------------------------------ hoops
 
-/** Pole, arm, backboard and the back half of the rim (drawn behind the ball). Left-hoop coordinates. */
+/**
+ * Pole, arm, backboard and the back half of the rim (drawn behind the ball),
+ * in left-hoop coordinates; the right hoop is mirrored. The rim sits exactly
+ * on HOOPS (the physics rim), so what you see is what scores.
+ */
 export function hoopBackArt(side: 'left' | 'right'): SvgArt {
   const h = HOOPS.left;
   const W = 200, H = COURT.floorY + 4;
   const team = side === 'left' ? C.jetTeal : C.brickMag;
-  const graffiti = side === 'left'
-    ? `<path d="M64 272 l5 -18 l9 10 l7 -15 l7 15 l9 -10 l5 18 z" fill="none" stroke="${team}" stroke-width="4" stroke-linejoin="round"/>`
-    : `<path d="M80 250 l5 11 l12 1 l-9 8 l3 12 l-11 -7 l-11 7 l3 -12 l-9 -8 l12 -1 z" fill="none" stroke="${team}" stroke-width="4" stroke-linejoin="round"/>`;
+  const teamDk = side === 'left' ? C.jetTealDk : C.brickMagDk;
   const rimY = h.rimY, rx = (h.xFront - h.xBack) / 2, cx = h.cx;
+  const bx0 = 54, bx1 = h.xBack - 2, bt = 196, bb = 350;
   const body = `
-    <rect x="22" y="${COURT.floorY - 14}" width="44" height="14" rx="2" fill="${C.steel}" stroke="${OL}" stroke-width="3"/>
-    <rect x="34" y="196" width="18" height="${COURT.floorY - 204}" fill="${C.steel}" stroke="${OL}" stroke-width="3.5"/>
-    <line x1="39" y1="200" x2="39" y2="${COURT.floorY - 12}" stroke="${C.steelHi}" stroke-width="4"/>
-    <rect x="34" y="${COURT.floorY - 110}" width="18" height="40" fill="${team}" stroke="${OL}" stroke-width="3"/>
-    <path d="M43 206 L60 220 L60 236 L43 224 Z" fill="${C.steel}" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M54 196 L${h.xBack - 2} 210 L${h.xBack - 2} 350 L54 340 Z" fill="${C.uiWhite}" stroke="${OL}" stroke-width="3.5" stroke-linejoin="round"/>
-    <path d="M60 204 L${h.xBack - 8} 216 L${h.xBack - 8} 230 L60 220 Z" fill="#E9DFD0"/>
-    <path d="M66 ${rimY - 40} L${h.xBack - 10} ${rimY - 36} L${h.xBack - 10} ${rimY + 4} L66 ${rimY} Z" fill="none" stroke="#E8562A" stroke-width="3.2" stroke-linejoin="round"/>
-    ${graffiti}
-    <rect x="${h.xBack - 6}" y="${rimY - 4}" width="10" height="9" fill="#C9481F" stroke="${OL}" stroke-width="2.5"/>
+    <rect x="18" y="${COURT.floorY - 16}" width="52" height="16" rx="3" fill="${teamDk}" stroke="${OL}" stroke-width="${OW}"/>
+    <rect x="22" y="${COURT.floorY - 16}" width="44" height="4" fill="${team}"/>
+    <rect x="34" y="194" width="18" height="${COURT.floorY - 208}" fill="${C.steel}" stroke="${OL}" stroke-width="${OW}"/>
+    <rect x="37.5" y="198" width="4" height="${COURT.floorY - 216}" fill="${C.steelHi}"/>
+    <rect x="31" y="${COURT.floorY - 116}" width="24" height="64" rx="4" fill="${team}" stroke="${OL}" stroke-width="${OW}"/>
+    <rect x="34" y="${COURT.floorY - 112}" width="6" height="56" rx="2" fill="#FFFFFF" opacity="0.25"/>
+    <path d="M43 210 L${bx0 + 4} 222 L${bx0 + 4} 238 L43 228 Z" fill="${C.steel}" stroke="${OL}" stroke-width="${OW}" stroke-linejoin="round"/>
+    <path d="M${bx0} ${bt} L${bx1} ${bt + 14} L${bx1} ${bb} L${bx0} ${bb - 10} Z" fill="#E8EEF5" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M${bx0 + 4} ${bt + 6} L${bx1 - 5} ${bt + 18} L${bx1 - 5} ${bt + 30} L${bx0 + 4} ${bt + 19} Z" fill="#FFFFFF" opacity="0.7"/>
+    <path d="M${bx0 + 3} ${bb - 26} L${bx1 - 3} ${bb - 15} L${bx1 - 3} ${bb - 3} L${bx0 + 3} ${bb - 13} Z" fill="${team}"/>
+    <path d="M${bx0 + 10} ${rimY - 42} L${bx1 - 8} ${rimY - 37} L${bx1 - 8} ${rimY + 3} L${bx0 + 10} ${rimY - 2} Z" fill="none" stroke="${C.jetOrange}" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="${h.xBack - 6}" y="${rimY - 5}" width="10" height="10" rx="2" fill="#C9541A" stroke="${OL}" stroke-width="2.2"/>
     <path d="M${cx - rx} ${rimY} A ${rx} 7 0 0 1 ${cx + rx} ${rimY}" fill="none" stroke="${OL}" stroke-width="8"/>
-    <path d="M${cx - rx} ${rimY} A ${rx} 7 0 0 1 ${cx + rx} ${rimY}" fill="none" stroke="#E8562A" stroke-width="4"/>`;
+    <path d="M${cx - rx} ${rimY} A ${rx} 7 0 0 1 ${cx + rx} ${rimY}" fill="none" stroke="#D9611E" stroke-width="3.6"/>`;
   const wrapped = side === 'left' ? body : `<g transform="translate(${W} 0) scale(-1 1)">${body}</g>`;
   return art(`hoop_back_${side}`, W, H, wrapped);
 }
@@ -213,46 +260,67 @@ export function rimFrontArt(): SvgArt {
   const w = rx * 2 + 12, h = 22;
   const cx = w / 2, cy = 6;
   return art('rim_front', w, h, `
-    <path d="M${cx - rx} ${cy} A ${rx} 7 0 0 0 ${cx + rx} ${cy}" fill="none" stroke="${OL}" stroke-width="8" stroke-linecap="round"/>
-    <path d="M${cx - rx} ${cy} A ${rx} 7 0 0 0 ${cx + rx} ${cy}" fill="none" stroke="#FF6A3A" stroke-width="4" stroke-linecap="round"/>`);
+    <path d="M${cx - rx} ${cy} A ${rx} 7 0 0 0 ${cx + rx} ${cy}" fill="none" stroke="${OL}" stroke-width="8.4" stroke-linecap="round"/>
+    <path d="M${cx - rx} ${cy} A ${rx} 7 0 0 0 ${cx + rx} ${cy}" fill="none" stroke="${C.jetOrange}" stroke-width="4" stroke-linecap="round"/>
+    <path d="M${cx - rx + 6} ${cy + 3.2} A ${rx} 7 0 0 0 ${cx + 4} ${cy + 7}" fill="none" stroke="#FFB27A" stroke-width="1.6" stroke-linecap="round"/>`);
 }
 
-/** Net hanging under the rim. Pivot: top centre. */
+/** Net hanging under the rim: a tapered diamond mesh. Pivot: top centre. */
 export function netArt(): SvgArt {
   const rx = (HOOPS.left.xFront - HOOPS.left.xBack) / 2;
   const w = rx * 2 + 8, h = 50;
-  const top = 4, bot = h - 4, tl = 4, tr = w - 4, bl = w / 2 - 16, br = w / 2 + 16;
-  let lines = '';
-  const n = 6;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const xt = tl + (tr - tl) * t, xb = bl + (br - bl) * t;
-    const xt2 = tl + (tr - tl) * Math.min(1, t + 1 / n), xb2 = bl + (br - bl) * Math.max(0, t - 1 / n);
-    if (i < n) lines += `<line x1="${xt}" y1="${top}" x2="${xb2 + (xb - xb2) * 0}" y2="${bot}" />`;
-    lines += `<line x1="${xt2}" y1="${top}" x2="${xb}" y2="${bot}" />`;
+  const top = 3, bot = h - 5, tl = 4, tr = w - 4, bl = w / 2 - 14, br = w / 2 + 14;
+  const n = 5, rows = 3;
+  const at = (i: number, j: number) => {
+    const v = j / rows, x0 = tl + (bl - tl) * v, x1 = tr + (br - tr) * v;
+    return { x: x0 + (x1 - x0) * (i / n), y: top + (bot - top) * v + Math.sin((i / n) * Math.PI) * 2 * v };
+  };
+  let d = '';
+  for (let j = 0; j < rows; j++) for (let i = 0; i <= n; i++) {
+    const a = at(i, j);
+    if (i < n) { const b = at(i + 1, j + 1); d += `M${a.x} ${a.y} L${(a.x + b.x) / 2 + 0.5} ${b.y}`; }
+    if (i > 0) { const b = at(i - 1, j + 1); d += `M${a.x} ${a.y} L${(a.x + b.x) / 2 - 0.5} ${b.y}`; }
   }
-  lines += `<line x1="${(tl + bl) / 2}" y1="${(top + bot) / 2}" x2="${(tr + br) / 2}" y2="${(top + bot) / 2}"/>`;
-  return art('net', w, h, `<g stroke="${OL}" stroke-width="4" stroke-linecap="round" opacity="0.9">${lines}</g>
-    <g stroke="${C.uiWhite}" stroke-width="2" stroke-linecap="round">${lines}</g>`);
+  const hem = `M${at(0, rows).x} ${at(0, rows).y} L${at(n, rows).x} ${at(n, rows).y}`;
+  return art('net', w, h, `<path d="${d}${hem}" stroke="${OL}" stroke-width="3.6" stroke-linecap="round" fill="none" opacity="0.85"/>
+    <path d="${d}${hem}" stroke="${C.cream}" stroke-width="1.8" stroke-linecap="round" fill="none"/>`);
 }
 
-// ------------------------------------------------------------------ ball + fx
+// ------------------------------------------------------------------ balls
 
-export function ballArt(): SvgArt {
-  const r = 14, s = 32, c = s / 2;
-  return art('ball', s, s, `
-    <circle cx="${c}" cy="${c}" r="${r}" fill="${C.ball}"/>
-    <path d="M${c - r + 2} ${c + 4} A ${r} ${r} 0 0 0 ${c + r - 3} ${c + 6} A ${r * 1.2} ${r * 1.2} 0 0 1 ${c - r + 2} ${c + 4}" fill="${C.ballDk}"/>
-    <circle cx="${c - 5}" cy="${c - 6}" r="3" fill="#FFB565"/>
-    <g stroke="${OL}" stroke-width="2" fill="none">
-      <line x1="${c}" y1="${c - r}" x2="${c}" y2="${c + r}"/><line x1="${c - r}" y1="${c}" x2="${c + r}" y2="${c}"/>
-      <path d="M${c - 8} ${c - r + 2.5} Q ${c - 2} ${c} ${c - 8} ${c + r - 2.5}"/><path d="M${c + 8} ${c - r + 2.5} Q ${c + 2} ${c} ${c + 8} ${c + r - 2.5}"/>
+/**
+ * One basketball design in several variants, each rasterised at its own
+ * collision radius (never scaled up): normal, heavy (darker, banded), super
+ * bounce (bright, lime seams). Tiny and giant are the normal ball at 9 and 21.
+ */
+export function ballArt(style: 'normal' | 'heavy' | 'bounce' = 'normal', r = 14): SvgArt {
+  const s = Math.ceil(r * 2 + 6), c = s / 2;
+  const pal = style === 'heavy' ? { base: '#B8642D', dk: '#8A4520', hi: '#D9925D', seam: OL }
+    : style === 'bounce' ? { base: '#FF9A3D', dk: '#E06F1F', hi: '#FFD08A', seam: '#4E6E10' }
+    : { base: C.ball, dk: C.ballDk, hi: C.ballHi, seam: OL };
+  const k = r / 14, sw = Math.max(1.4, 1.9 * k), ow = Math.max(2, 2.6 * Math.min(1.2, k));
+  const extra = style === 'heavy'
+    ? `<path d="M${c - r} ${c + r * 0.15} Q${c} ${c + r * 0.5} ${c + r} ${c + r * 0.15}" stroke="#4B2A1A" stroke-width="${3.4 * k}" fill="none"/>`
+    : style === 'bounce' ? `<circle cx="${c}" cy="${c}" r="${r + 1.8}" fill="none" stroke="${C.brickLime}" stroke-width="1.6" opacity="0.8"/>` : '';
+  const key = style === 'normal' ? `ball_${r}` : `ball_${style}_${r}`;
+  return art(key, s, s, `
+    <clipPath id="bc${key}"><circle cx="${c}" cy="${c}" r="${r}"/></clipPath>
+    <circle cx="${c}" cy="${c}" r="${r}" fill="${pal.base}"/>
+    <g clip-path="url(#bc${key})">
+      <circle cx="${c + r * 0.35}" cy="${c + r * 0.4}" r="${r * 0.95}" fill="${pal.dk}" opacity="0.9"/>
+      <circle cx="${c - r * 0.1}" cy="${c - r * 0.12}" r="${r * 0.82}" fill="${pal.base}"/>
+      <ellipse cx="${c - r * 0.38}" cy="${c - r * 0.42}" rx="${r * 0.26}" ry="${r * 0.17}" transform="rotate(-35 ${c - r * 0.38} ${c - r * 0.42})" fill="${pal.hi}"/>
+      <g stroke="${pal.seam}" stroke-width="${sw}" fill="none" stroke-linecap="round">
+        <line x1="${c}" y1="${c - r}" x2="${c}" y2="${c + r}"/><line x1="${c - r}" y1="${c}" x2="${c + r}" y2="${c}"/>
+        <path d="M${c - r * 0.6} ${c - r * 0.82} Q${c - r * 0.12} ${c} ${c - r * 0.6} ${c + r * 0.82}"/><path d="M${c + r * 0.6} ${c - r * 0.82} Q${c + r * 0.12} ${c} ${c + r * 0.6} ${c + r * 0.82}"/>
+      </g>
+      ${extra}
     </g>
-    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${OL}" stroke-width="3"/>`);
+    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${OL}" stroke-width="${ow}"/>`);
 }
 
 export function dustArt(): SvgArt {
-  return art('dust', 60, 36, `<g fill="#EFE3CF" stroke="${OL}" stroke-width="2.5">
+  return art('dust', 60, 36, `<g fill="#EDE3D1" stroke="${OL}" stroke-width="2.4">
     <circle cx="16" cy="22" r="11"/><circle cx="31" cy="16" r="13"/><circle cx="46" cy="23" r="10"/></g>
     <g fill="#FFF8EC"><circle cx="13" cy="19" r="4"/><circle cx="28" cy="12" r="5"/></g>`);
 }
@@ -260,17 +328,26 @@ export function dustArt(): SvgArt {
 export function burstArt(): SvgArt {
   const pts: string[] = [];
   for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2, r = i % 2 ? 16 : 34;
+    const a = (i / 16) * Math.PI * 2, r = i % 2 ? 15 : i % 4 === 0 ? 36 : 30;
     pts.push(`${(40 + Math.cos(a) * r).toFixed(1)},${(40 + Math.sin(a) * r).toFixed(1)}`);
   }
-  return art('burst', 80, 80, `<polygon points="${pts.join(' ')}" fill="${C.warn}" stroke="${OL}" stroke-width="3.5" stroke-linejoin="round"/>
-    <circle cx="40" cy="40" r="9" fill="#FFF5E7"/>`);
+  return art('burst', 80, 80, `<polygon points="${pts.join(' ')}" fill="${C.gold}" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="40" cy="40" r="10" fill="#FFF5E7"/>`);
+}
+
+export const BALL_RADII = [9, 14, 21] as const;
+export const BALL_STYLES = ['normal', 'heavy', 'bounce'] as const;
+/** Texture for a ball of this style, rasterised at the closest radius (exact for every modifier). */
+export function ballKey(style: 'normal' | 'heavy' | 'bounce', r: number): { key: string; scale: number } {
+  const base = BALL_RADII.reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a));
+  return { key: style === 'normal' ? `ball_${base}` : `ball_${style}_${base}`, scale: r / base };
 }
 
 export function allSceneArt(): SvgArt[] {
   return [
-    rooftopBackground(), tileArt(0), tileArt(1), tileArt(2), crackArt(1), crackArt(2), supportArt(),
+    rooftopBackground(), tileArt(0), tileArt(1), tileArt(2), crackArt(1), crackArt(2), supportArt(), edgeArt(),
     endPlatformArt('left'), endPlatformArt('right'), courtLinesArt(), rescuePadArt(),
-    hoopBackArt('left'), hoopBackArt('right'), rimFrontArt(), netArt(), ballArt(), dustArt(), burstArt(),
+    hoopBackArt('left'), hoopBackArt('right'), rimFrontArt(), netArt(), dustArt(), burstArt(),
+    ...BALL_RADII.flatMap((r) => BALL_STYLES.map((st) => ballArt(st, r))),
   ];
 }

@@ -8,7 +8,6 @@ import { World } from '../sim/World';
 import { comic, ComicButton, fadeTo, MenuNav, PAL } from '../ui/ui';
 import { Lifecycle } from '../util/lifecycle';
 import { getSettings, matchSetup } from '../util/settings';
-import type { HeadMeta } from '../render/Rig';
 
 let started = false;
 
@@ -40,8 +39,7 @@ export class MenuScene extends Phaser.Scene {
     this.world.players[0].x = 330; this.world.players[1].x = 950;
     this.world.ball.y = -200;
     new CourtView(this, this.world);
-    const heads = this.cache.json.get('heads') as Record<string, HeadMeta[]>;
-    this.views = [new PlayerView(this, this.world, 0, 'jet', 'JET', heads.jet), new PlayerView(this, this.world, 1, 'brick', 'BRICK', heads.brick)];
+    this.views = [new PlayerView(this, this.world, 0, 'jet', 'JET'), new PlayerView(this, this.world, 1, 'brick', 'BRICK')];
     this.views.forEach((v) => v.marker.setVisible(false));
     this.add.rectangle(0, 0, VIEW.w, VIEW.h, PAL.uiDark, 0.25).setOrigin(0).setDepth(DEPTH.fx - 1);
 

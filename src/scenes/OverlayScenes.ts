@@ -3,7 +3,8 @@ import { Sound } from '../audio/Sound';
 import { CHARACTERS, CharId } from '../config/characters';
 import { VIEW } from '../config/gameplay';
 import { PlayerStats } from '../sim/World';
-import { ART, setupCamera } from '../render/scale';
+import { setupCamera } from '../render/scale';
+import { headPortrait } from '../render/Rig';
 import { comic, ComicButton, MenuNav, PAL, panel, hex } from '../ui/ui';
 import { getSettings, setSettings, Settings } from '../util/settings';
 import { Lifecycle } from '../util/lifecycle';
@@ -126,7 +127,7 @@ export class ResultsScene extends Phaser.Scene {
     g.fillStyle(0x000000, 0.3).fillRect(0, 108, W, 150);
     g.fillStyle(def.color, 1).fillRect(0, 100, W, 150);
     g.lineStyle(5, PAL.outline).lineBetween(0, 100, W, 100).lineBetween(0, 250, W, 250);
-    const head = this.add.image(W / 2 - 300, 175, `${id}_head_3_big`).setScale(ART).setFlipX(false);
+    const head = headPortrait(this, id, 'celebrating', 1.1).setPosition(W / 2 - 300, 235);
     const big = comic(this, W / 2 + 60, 160, who, 84, '#FFF5E7', 10).setAngle(-3);
     comic(this, W / 2 + 60, 225, `${data.score[0]}  -  ${data.score[1]}`, 40, '#FFF5E7', 6);
     this.tweens.add({ targets: big, scale: { from: 2, to: 1 }, duration: 300, ease: 'Back.out' });

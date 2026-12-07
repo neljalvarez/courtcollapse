@@ -4,7 +4,6 @@ import { COURT, MATCH, VIEW } from '../config/gameplay';
 import { Platform, World } from '../sim/World';
 import { TILE } from '../art/svgArt';
 import { ART, RS } from './scale';
-import { comic } from '../ui/ui';
 
 export const DEPTH = { bg: 0, hoopBack: 2, support: 8, platform: 10, crack: 11, debris: 12, shadow: 15, player: 20, ball: 25, net: 29, rim: 30, fx: 40, hud: 100 };
 
@@ -13,6 +12,9 @@ interface PlatformView {
   slab: Phaser.GameObjects.Image;
   lines?: Phaser.GameObjects.Image;
   crack?: Phaser.GameObjects.Image;
+  /** hard edges shown when the neighbouring tile is gone */
+  edgeL?: Phaser.GameObjects.Image;
+  edgeR?: Phaser.GameObjects.Image;
   flash?: Phaser.GameObjects.Rectangle;
   pl: Platform;
 }
@@ -31,14 +33,15 @@ export class CourtView {
   /** subtle per-round sky tint */
   tint: Phaser.GameObjects.Rectangle;
   private bump: Record<'left' | 'right', number> = { left: 0, right: 0 };
+  /** pole extensions, only needed while Moving Hoops lifts the boards */
+  private ext: Phaser.GameObjects.Graphics;
 
   constructor(private scene: Phaser.Scene, private world: World) {
     scene.add.image(0, 0, 'bg_rooftop').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.bg);
-    comic(scene, VIEW.w / 2, 505, 'COURT COLLAPSE', 44, '#6A6D92', 0).setAlpha(0.45).setAngle(-4).setDepth(DEPTH.bg).setShadow(0, 0, '#000', 0);
-    this.tint = scene.add.rectangle(0, 0, VIEW.w, COURT.floorY + 10, 0x000000, 0).setOrigin(0).setDepth(DEPTH.bg + 0.5);
+    this.tint = scene.add.rectangle(0, 0, VIEW.w, 468, 0x000000, 0).setOrigin(0).setDepth(DEPTH.bg + 0.5);
     // pole extensions behind the hoop art, visible when moving hoops ride up
-    const ext = scene.add.graphics().setDepth(DEPTH.hoopBack - 0.1);
-    for (const x of [34, VIEW.w - 52]) { ext.fillStyle(0x454858, 1).fillRect(x, 200, 18, COURT.floorY - 200); ext.lineStyle(3.5, 0x252330).strokeRect(x, 200, 18, COURT.floorY - 200); }
+    this.ext = scene.add.graphics().setDepth(DEPTH.hoopBack - 0.1).setVisible(false);
+    for (const x of [34, VIEW.w - 52]) { this.ext.fillStyle(0x2d3143, 1).fillRect(x, 120, 18, COURT.floorY - 120); this.ext.lineStyle(2.6, 0x20212b).strokeRect(x, 120, 18, COURT.floorY - 120); }
     this.backs = {
       left: scene.add.image(0, 0, 'hoop_back_left').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack),
       right: scene.add.image(VIEW.w - 200, 0, 'hoop_back_right').setOrigin(0, 0).setScale(ART).setDepth(DEPTH.hoopBack),
@@ -72,10 +75,13 @@ export class CourtView {
     if (pl.kind !== 'pad') {
       // this platform's slice of the shared court markings
       v.lines = s.add.image(-pl.x0, -TILE.floorAt, 'court_lines').setOrigin(0, 0).setScale(ART);
-      v.lines.setCrop(pl.x0 * RS, 0, w * RS, TILE.top * RS);
+      v.lines.setCrop(pl.x0 * RS, 0, w * RS, (TILE.top - 4) * RS);
       root.add(v.lines);
     }
     if (pl.kind === 'tile') {
+      v.edgeL = s.add.image(0, -TILE.floorAt, 'tile_edge').setOrigin(0, 0).setScale(ART).setVisible(false);
+      v.edgeR = s.add.image(w, -TILE.floorAt, 'tile_edge').setOrigin(0, 0).setScale(-ART, ART).setVisible(false);
+      root.add([v.edgeL, v.edgeR]);
       v.crack = s.add.image(0, -TILE.floorAt, 'crack_1').setOrigin(0, 0).setScale(ART).setVisible(false);
       v.flash = s.add.rectangle(2, -TILE.floorAt + 2, w - 4, TILE.h - 4, 0xfff5e7, 0).setOrigin(0, 0);
       root.add([v.crack, v.flash]);
@@ -91,12 +97,22 @@ export class CourtView {
 
   update(time: number, reducedMotion: boolean): void {
     const w = this.world;
+    this.ext.setVisible(w.cfg.hoopAmp > 0);
     // moving hoops: art, rim and net follow the simulated rim height
     for (const side of ['left', 'right'] as const) {
       const dy = w.hoopOffset(side);
       this.backs[side].y = dy;
       this.rims[side].y = HOOPS[side].rimY + dy + this.bump[side];
+      // the rim flexes down at the front on a dunk
+      this.rims[side].rotation = this.bump[side] * 0.03 * (side === 'left' ? 1 : -1);
       this.nets[side].y = HOOPS[side].rimY + 2 + dy;
+    }
+    // tiles next to a gap show a hard broken edge so the gap reads clearly
+    const solid = (x: number) => w.platforms.some((q) => q.kind !== 'pad' && q.state !== 'gone' && q.state !== 'collapsing' && x > q.x0 && x < q.x1);
+    for (const v of this.views.values()) {
+      if (!v.edgeL) continue;
+      v.edgeL.setVisible(!solid(v.pl.x0 - 4));
+      v.edgeR!.setVisible(!solid(v.pl.x1 + 4));
     }
     // pads removed by a repair
     for (const [id, v] of this.views) if (!w.platforms.some((p) => p.id === id)) { v.root.destroy(); this.views.delete(id); }
@@ -144,7 +160,11 @@ export class CourtView {
     this.scene.tweens.killTweensOf(n);
     n.setScale(ART);
     this.scene.tweens.add({ targets: n, scaleY: ART * (big ? 1.4 : 1.25), scaleX: ART * 0.9, duration: 90, yoyo: true, ease: 'Quad.out' });
-    if (big) this.scene.tweens.add({ targets: this.bump, [side]: 5, duration: 60, yoyo: true, repeat: 2 });
+    if (big) {
+      this.scene.tweens.killTweensOf(this.bump);
+      this.bump[side] = 0;
+      this.scene.tweens.add({ targets: this.bump, [side]: 6, duration: 55, yoyo: true, repeat: 2, ease: 'Sine.out', onComplete: () => { this.bump[side] = 0; } });
+    }
   }
 
   hoopCenter(side: 'left' | 'right') { return { x: HOOPS[side].cx, y: HOOPS[side].rimY + this.world.hoopOffset(side) }; }

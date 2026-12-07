@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { Sound } from '../audio/Sound';
 import { CHARACTERS, CHAR_IDS, CharId } from '../config/characters';
 import { Difficulty, GameMode, MODES, VIEW } from '../config/gameplay';
-import { BASE_POSE, HeadMeta, Pose, Rig } from '../render/Rig';
+import { BASE_POSE, Pose, Rig } from '../render/Rig';
 import { ART, setupCamera } from '../render/scale';
 import { comic, ComicButton, fadeTo, PAL, MARKER } from '../ui/ui';
 import { Lifecycle } from '../util/lifecycle';
@@ -36,12 +36,11 @@ export class CharSelectScene extends Phaser.Scene {
     this.ready = [false, cpu];
     this.panels = [];
     this.rigs = [];
-    const heads = this.cache.json.get('heads') as Record<string, HeadMeta[]>;
     for (const side of [0, 1] as const) {
       const x = side === 0 ? 330 : VIEW.w - 330;
       const card = this.add.graphics();
       // one rig per character per side; only the picked one is shown
-      this.rigs[side] = CHAR_IDS.map((id) => { const r = new Rig(this, id, heads[id]); r.setVisible(false); return r; });
+      this.rigs[side] = CHAR_IDS.map((id) => { const r = new Rig(this, id, 'portrait'); r.setVisible(false); return r; });
       const label = cpu && side === 1 ? 'CPU' : side === 0 ? 'PLAYER 1' : 'PLAYER 2';
       comic(this, x, 112, label, 28, side === 0 ? '#19B8BA' : '#D92B77', 5);
       const name = comic(this, x, 476, '', 52, '#FFF5E7', 8).setAngle(side === 0 ? -4 : 4);
@@ -97,7 +96,7 @@ export class CharSelectScene extends Phaser.Scene {
         r.setVisible(show);
         if (!show) return;
         const target = this.ready[side] ? { ...CHEER, crouch: -Math.abs(Math.sin(this.t * 7)) * 8 } : { ...IDLE, crouch: Math.sin(this.t * 3) * 1.5 };
-        r.setFace(this.ready[side] ? 3 : 0);
+        r.setFace(this.ready[side] ? 'celebrating' : 'confident');
         r.blend(target, dt, 14);
         r.apply();
         r.setWorld(this.panels[side].x, 418, side === 0 ? 1 : -1, 1, 1, 1.6);

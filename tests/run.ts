@@ -339,9 +339,12 @@ test('CPU vs CPU matches always finish (all difficulties, gap navigation)', () =
 });
 
 import * as v3 from './v3';
+import * as v4 from './v4';
 for (const r of results) console.log(r);
 console.log('  --- V3 ---');
 for (const r of v3.results) console.log(r);
-const P = pass + v3.pass, F = fail + v3.fail;
+console.log('\nV4');
+for (const r of v4.results) console.log(r);
+const P = pass + v3.pass + v4.pass, F = fail + v3.fail + v4.fail;
 console.log(`\n${P} passed, ${F} failed`);
 if (F) process.exit(1);

@@ -141,9 +141,14 @@ export const DUNK = {
 };
 
 export const DEFENSE = {
-  handBoxHalfW: 26,
-  handBoxUp: 34,
-  handBoxDown: 22,
+  // Blocking hands, measured from the feet. V4 moved this box (was 102-158
+  // high and centred on the body) onto the redesigned characters' raised
+  // hands, which reach forward-up; tests/v4 checks the drawn hands of the
+  // block pose are inside it.
+  handBoxHalfW: 30,
+  handBoxForward: 20,
+  handBoxTop: 142,
+  handBoxBottom: 80,
   /** blocks only count while the shot is rising or within this time of release */
   blockWindow: 0.42,
   /** a jump only blocks between these times after take-off (~200 ms window) */

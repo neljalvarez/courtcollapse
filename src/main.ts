@@ -7,6 +7,7 @@ import { MenuScene } from './scenes/MenuScene';
 import { CharSelectScene } from './scenes/SelectScenes';
 import { MatchScene } from './scenes/MatchScene';
 import { PauseScene, ResultsScene, SettingsScene } from './scenes/OverlayScenes';
+import { ArtLabScene } from './scenes/ArtLab';
 import { VIEW } from './config/gameplay';
 import { RS } from './render/scale';
 import { matchSetup } from './util/settings';
@@ -31,7 +32,7 @@ async function boot(): Promise<void> {
     render: { antialias: true, roundPixels: false, powerPreference: 'high-performance' },
     input: { activePointers: 4 },
     fps: { target: 60 },
-    scene: [PreloadScene, MenuScene, CharSelectScene, MatchScene, PauseScene, SettingsScene, ResultsScene],
+    scene: [PreloadScene, MenuScene, CharSelectScene, MatchScene, PauseScene, SettingsScene, ResultsScene, ArtLabScene],
   });
   // handles for automated browser tests
   (window as any).__game = game;
@@ -59,7 +60,7 @@ function probe(game: Phaser.Game): object {
       timers: m.time._active.length + m.time._pendingInsertion.length,
       sceneEvents: count(m.sys.events),
       keyListeners: count(m.input.keyboard),
-      balls: m.children.list.filter((o: any) => o.texture?.key === 'ball').length,
+      balls: m.children.list.filter((o: any) => /^ball_/.test(o.texture?.key ?? '')).length,
       items: m.world.items.length, ult: !!m.world.ult, ultCharge: m.world.players.map((p: any) => p.ultCharge),
       effects: m.world.players.map((p: any) => Object.values(p.effects).some((v: any) => v > 0)),
       broken: m.world.platforms.filter((p: any) => p.state !== 'intact').length,

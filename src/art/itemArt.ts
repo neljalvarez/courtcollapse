@@ -6,7 +6,7 @@ const OL = C.outline;
 const art = (key: string, w: number, h: number, body: string): SvgArt => ({ key, w, h, body });
 
 export const POWER_COLORS: Record<string, number> = {
-  turbo: 0xff782d, spring: 0xcbe739, magnet: 0xd92b77, ghost: 0x9fe8e9, repair: 0xffd04a, freeze: 0x8fd3ff, collapse: 0xffb02e,
+  turbo: 0xff782d, spring: 0xcbe739, magnet: 0xd92b77, ghost: 0x9fe8e9, repair: 0xffd04a, freeze: 0x8fd3ff, collapse: 0xffc647,
 };
 export const POWER_NAMES: Record<string, string> = {
   turbo: 'TURBO', spring: 'SPRING SHOES', magnet: 'MAGNET', ghost: 'GHOST STEP', repair: 'REPAIR KIT', freeze: 'FREEZE BALL', collapse: 'COLLAPSE BALL',
@@ -37,27 +37,39 @@ export function powerArt(kind: string): SvgArt {
     <g transform="translate(8 8)">${GLYPH[kind]}</g>`);
 }
 
-/** The Collapse Ball: golden-orange energy orb with a crown over a cracked tile. */
+/**
+ * The Collapse Ball: a gold basketball in the same cel style as the game ball,
+ * with an original emblem - a court tile split by a lightning crack - and a
+ * cream rim light. Three gold tones, no gradients.
+ */
 export function collapseBallArt(): SvgArt {
+  const c = 32, r = 23;
   return art('collapse_ball', 64, 64, `
-    <defs><radialGradient id="cbg" cx="0.38" cy="0.32" r="0.75"><stop offset="0" stop-color="#FFF1B0"/><stop offset="0.45" stop-color="#FFB02E"/><stop offset="1" stop-color="#E2541A"/></radialGradient></defs>
-    <circle cx="32" cy="32" r="24" fill="url(#cbg)" stroke="${OL}" stroke-width="3.5"/>
-    <path d="M18 30 L20 20 L26 26 L32 16 L38 26 L44 20 L46 30 Z" fill="#FFF5E7" stroke="${OL}" stroke-width="2.6" stroke-linejoin="round"/>
-    <path d="M18 38 L46 38" stroke="${OL}" stroke-width="3"/>
-    <path d="M30 38 L27 44 L32 48 L29 53" fill="none" stroke="${OL}" stroke-width="2.6" stroke-linejoin="round"/>`);
+    <clipPath id="cbc"><circle cx="${c}" cy="${c}" r="${r}"/></clipPath>
+    <circle cx="${c}" cy="${c}" r="${r}" fill="#FFC647"/>
+    <g clip-path="url(#cbc)">
+      <circle cx="${c + 8}" cy="${c + 9}" r="${r}" fill="#E39A1E"/>
+      <circle cx="${c - 2}" cy="${c - 3}" r="${r - 4}" fill="#FFC647"/>
+      <path d="M${c - r} ${c} L${c + r} ${c} M${c} ${c - r} L${c} ${c + r}" stroke="#A86A12" stroke-width="2.2"/>
+      <path d="M${c - 14} ${c - 19} Q${c - 3} ${c} ${c - 14} ${c + 19} M${c + 14} ${c - 19} Q${c + 3} ${c} ${c + 14} ${c + 19}" fill="none" stroke="#A86A12" stroke-width="2.2"/>
+      <ellipse cx="${c - 9}" cy="${c - 11}" rx="6" ry="3.6" transform="rotate(-35 ${c - 9} ${c - 11})" fill="#FFF0B8"/>
+    </g>
+    <rect x="${c - 13}" y="${c - 7}" width="26" height="14" rx="3" fill="#2E3243" stroke="${OL}" stroke-width="2.4"/>
+    <path d="M${c + 1} ${c - 7} L${c - 3} ${c - 1} L${c + 2} ${c} L${c - 2} ${c + 7}" fill="none" stroke="#FFF5E7" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${OL}" stroke-width="3"/>
+    <path d="M${c - r + 4} ${c - 8} A${r - 3} ${r - 3} 0 0 1 ${c - 6} ${c - r + 4}" fill="none" stroke="#FFF5E7" stroke-width="2" stroke-linecap="round"/>`);
 }
 
-/** Spiky flame ring drawn around the Collapse Ball (rotated in game). */
+/** Gold halo of short rays drawn around the Collapse Ball (rotated in game). */
 export function flameRingArt(): SvgArt {
-  const pts: string[] = [];
-  const n = 14;
-  for (let i = 0; i < n * 2; i++) {
-    const a = (i / (n * 2)) * Math.PI * 2;
-    const r = i % 2 ? 29 : 38 + (i % 4 === 0 ? 3 : 0);
-    pts.push(`${(40 + Math.cos(a) * r).toFixed(1)},${(40 + Math.sin(a) * r).toFixed(1)}`);
+  let rays = '';
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, a1 = a - 0.12, a2 = a + 0.12;
+    const p = (ang: number, rr: number) => `${(40 + Math.cos(ang) * rr).toFixed(1)},${(40 + Math.sin(ang) * rr).toFixed(1)}`;
+    rays += `<polygon points="${p(a1, 28)} ${p(a, i % 2 ? 36 : 39)} ${p(a2, 28)}" fill="${i % 2 ? '#FF8035' : '#FFC647'}" stroke="${OL}" stroke-width="2.4" stroke-linejoin="round"/>`;
   }
-  return art('flame_ring', 80, 80, `<polygon points="${pts.join(' ')}" fill="#FF782D" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/>
-    <circle cx="40" cy="40" r="29" fill="#FFD04A"/>`);
+  return art('flame_ring', 80, 80, `${rays}<circle cx="40" cy="40" r="28" fill="#FFC647" opacity="0.35"/>`);
 }
 
 const MOD_GLYPH: Record<string, string> = {
