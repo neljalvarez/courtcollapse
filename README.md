@@ -9,7 +9,7 @@ Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to V
 ## Play locally
 
 ```bash
-npm install
+npm install  #test
 npm run dev        # http://localhost:5173
 npm run build      # production build in dist/
 npm test           # headless gameplay tests (65 scenarios incl. CPU-vs-CPU matches in every mode)
