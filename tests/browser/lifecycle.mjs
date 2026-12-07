@@ -182,7 +182,8 @@ await test('player 1 wins with an ultimate dunk (keyboard combo)', async () => {
   await waitMatchState('ULTIMATE_CINEMATIC', 5000);
   const seq = await page.evaluate(() => window.__game.scene.getScene('Match').world.ult.seq);
   const key = { up: 'w', down: 's', left: 'a', right: 'd' };
-  for (const d of seq) { await page.keyboard.press(key[d]); await page.waitForTimeout(60); }
+  // hold each key like a person does (long enough to span a frame even in a slow software-rendered browser)
+  for (const d of seq) { await page.keyboard.down(key[d]); await page.waitForTimeout(180); await page.keyboard.up(key[d]); await page.waitForTimeout(140); }
   await finishAndWaitResults(20000);
   const p = await probe();
   if (p.match.score[0] !== 7) throw new Error('ultimate should have won 7-0, got ' + p.match.score);

@@ -6,7 +6,7 @@ const OL = C.outline;
 const art = (key: string, w: number, h: number, body: string): SvgArt => ({ key, w, h, body });
 
 export const POWER_COLORS: Record<string, number> = {
-  turbo: 0xff782d, spring: 0xcbe739, magnet: 0xd92b77, ghost: 0x9fe8e9, repair: 0xffd04a, freeze: 0x8fd3ff, collapse: 0xffc647,
+  turbo: 0xff8035, spring: 0xc5e43c, magnet: 0xda347e, ghost: 0x9fe8e9, repair: 0xffc647, freeze: 0x8fd3ff, collapse: 0xffc647,
 };
 export const POWER_NAMES: Record<string, string> = {
   turbo: 'TURBO', spring: 'SPRING SHOES', magnet: 'MAGNET', ghost: 'GHOST STEP', repair: 'REPAIR KIT', freeze: 'FREEZE BALL', collapse: 'COLLAPSE BALL',
@@ -15,7 +15,7 @@ const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 /** glyphs drawn inside a 0..40 box */
 const GLYPH: Record<string, string> = {
-  turbo: `<path d="M23 3 L9 22 L19 22 L15 37 L31 16 L21 16 Z" fill="#FFD04A" stroke="${OL}" stroke-width="2.8" stroke-linejoin="round"/>`,
+  turbo: `<path d="M23 3 L9 22 L19 22 L15 37 L31 16 L21 16 Z" fill="#FFC647" stroke="${OL}" stroke-width="2.8" stroke-linejoin="round"/>`,
   spring: `<path d="M8 33 L32 33 M10 28 L30 23 L10 18 L30 13 L10 8 M8 6 L32 6" fill="none" stroke="${OL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M8 33 L32 33 M10 28 L30 23 L10 18 L30 13 L10 8 M8 6 L32 6" fill="none" stroke="#FFF5E7" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   magnet: `<path d="M9 8 L9 22 A11 11 0 0 0 31 22 L31 8 L24 8 L24 22 A4 4 0 0 1 16 22 L16 8 Z" fill="#FF4D5E" stroke="${OL}" stroke-width="2.8" stroke-linejoin="round"/>

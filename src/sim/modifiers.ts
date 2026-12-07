@@ -65,11 +65,11 @@ export const MODIFIERS: ModifierDef[] = [
     },
   },
   {
-    id: 'speed', name: 'SPEED FREAK', desc: 'Everybody runs faster', color: 0xff782d, tint: 0x6a2a10,
+    id: 'speed', name: 'SPEED FREAK', desc: 'Everybody runs faster', color: 0xff8035, tint: 0x6a2a10,
     apply: (c) => { c.p.runSpeed *= 1.35; c.p.groundAccel *= 1.5; c.p.groundDecel *= 1.5; c.p.airAccel *= 1.3; },
   },
   {
-    id: 'bounce', name: 'SUPER BOUNCE', desc: 'Everything bounces more', color: 0xcbe739, tint: 0x2f5a10,
+    id: 'bounce', name: 'SUPER BOUNCE', desc: 'Everything bounces more', color: 0xc5e43c, tint: 0x2f5a10,
     incompatible: ['heavy'],
     apply: (c) => {
       c.b.restitutionFloor = 0.88; c.b.restitutionRim = 0.72; c.b.restitutionBoard = 0.85; c.b.restitutionWall = 0.9;
@@ -77,7 +77,7 @@ export const MODIFIERS: ModifierDef[] = [
     },
   },
   {
-    id: 'tiny', name: 'TINY BALL', desc: 'Small ball, quick hands', color: 0xffd04a, tint: 0x5a4a10,
+    id: 'tiny', name: 'TINY BALL', desc: 'Small ball, quick hands', color: 0xffc647, tint: 0x5a4a10,
     incompatible: ['giant'],
     apply: (c) => { c.b.radius = 9; c.b.gravity *= 1.05; },
   },
@@ -87,7 +87,7 @@ export const MODIFIERS: ModifierDef[] = [
     apply: (c) => { c.b.radius = 21; c.b.gravity *= 0.92; },
   },
   {
-    id: 'double', name: 'DOUBLE JUMP', desc: 'Jump again in mid-air', color: 0x19b8ba, tint: 0x104a5a,
+    id: 'double', name: 'DOUBLE JUMP', desc: 'Jump again in mid-air', color: 0x17b5b4, tint: 0x104a5a,
     apply: (c) => { c.p.maxJumps = 2; },
   },
   {
@@ -108,7 +108,7 @@ export const MODIFIERS: ModifierDef[] = [
   },
 ];
 
-export const NO_RULES: ModifierDef = { id: 'norules', name: 'NO RULES', desc: '', color: 0xd92b77, tint: 0x5a1040, apply: () => {} };
+export const NO_RULES: ModifierDef = { id: 'norules', name: 'NO RULES', desc: '', color: 0xda347e, tint: 0x5a1040, apply: () => {} };
 
 export function modifierById(id: string): ModifierDef | undefined {
   return MODIFIERS.find((m) => m.id === id) ?? (id === 'norules' ? NO_RULES : undefined);

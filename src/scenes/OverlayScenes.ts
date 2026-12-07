@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import { Sound } from '../audio/Sound';
 import { CHARACTERS, CharId } from '../config/characters';
-import { VIEW } from '../config/gameplay';
+import { MODES, VIEW } from '../config/gameplay';
 import { PlayerStats } from '../sim/World';
 import { setupCamera } from '../render/scale';
-import { headPortrait } from '../render/Rig';
+import { headPortrait, Rig } from '../render/Rig';
+import { P, Pose } from '../render/poses';
+import { slabShape } from '../ui/Hud';
 import { comic, ComicButton, MenuNav, PAL, panel, hex } from '../ui/ui';
 import { getSettings, setSettings, Settings } from '../util/settings';
 import { Lifecycle } from '../util/lifecycle';
@@ -109,38 +111,79 @@ export class SettingsScene extends Phaser.Scene {
   }
 }
 
-interface ResultsData { winner: 0 | 1; score: [number, number]; chars: [CharId, CharId]; stats: PlayerStats[]; mode: string; }
+interface ResultsData { winner: 0 | 1; score: [number, number]; chars: [CharId, CharId]; stats: PlayerStats[]; mode: string; gameMode?: string; }
 
+const WIN_POSE: Record<CharId, (t: number) => Pose> = {
+  jet: (t) => P({ lean: -0.12, armF: 1.85, elbowF: 0.05, wristF: -0.2, armB: 2.7 + Math.sin(t * 12) * 0.12, elbowB: 0.7, crouch: -Math.abs(Math.sin(t * 6)) * 6, legF: 0.25, kneeF: -0.3, legB: -0.2, kneeB: -0.2 }),
+  brick: (t) => P({ lean: -0.12, armF: 1.6 + Math.sin(t * 5) * 0.12, elbowF: 2.35, armB: 1.6 - Math.sin(t * 5) * 0.12, elbowB: 2.35, legF: 0.4, kneeF: -0.45, legB: -0.4, kneeB: -0.45, crouch: 3 - Math.abs(Math.sin(t * 6)) * 3 }),
+};
+
+/**
+ * Results: the winner, large and celebrating on their colour; the final score;
+ * a few stats; REMATCH and MAIN MENU. Fully interactive straight away (mouse,
+ * touch, keyboard) and independent of the frozen match underneath.
+ */
 export class ResultsScene extends Phaser.Scene {
+  private rig?: Rig;
+  private winId: CharId = 'jet';
+  private t = 0;
   constructor() { super('Results'); }
+
   create(data: ResultsData): void {
     setupCamera(this);
+    this.t = 0;
     const W = VIEW.w;
+    // blocks clicks from reaching the match underneath (it sits below the buttons, never above them)
     this.add.rectangle(0, 0, W, VIEW.h, PAL.uiDark, 0).setOrigin(0).setInteractive();
     const veil = this.add.rectangle(0, 0, W, VIEW.h, PAL.uiDark, 0).setOrigin(0);
-    this.tweens.add({ targets: veil, fillAlpha: 0.4, duration: 250 });
+    this.tweens.add({ targets: veil, fillAlpha: 0.62, duration: 220 });
     const id = data.chars[data.winner];
+    this.winId = id;
     const def = CHARACTERS[id];
+    const dk = id === 'jet' ? 0x0e8889 : 0xa9205e;
+    // the winner's colour slab, sliding in
+    const slab = this.add.container(-60, 0);
+    const sg = this.add.graphics();
+    const poly = [[-20, -20], [560, -20], [430, 740], [-20, 740]].map(([a, b]) => new Phaser.Math.Vector2(a, b));
+    sg.fillStyle(def.color, 1).fillPoints(poly, true);
+    sg.fillStyle(dk, 0.5).fillPoints([poly[0], poly[1], new Phaser.Math.Vector2(530, 150), new Phaser.Math.Vector2(-20, 90)], true);
+    sg.lineStyle(5, PAL.outline, 1).strokePoints(poly, true);
+    slab.add(sg);
+    this.tweens.add({ targets: slab, x: 0, duration: 220, ease: 'Quad.out' });
+    this.rig = new Rig(this, id, 'portrait');
+    this.rig.setFace('celebrating');
+    this.rig.setHands(id === 'jet' ? 'open' : 'fist', 'fist');
+    this.place(0);
+
     const who = data.mode === 'cpu' ? (data.winner === 0 ? 'YOU WIN!' : 'CPU WINS!') : `${def.name} WINS!`;
-    // banner
-    const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.3).fillRect(0, 108, W, 150);
-    g.fillStyle(def.color, 1).fillRect(0, 100, W, 150);
-    g.lineStyle(5, PAL.outline).lineBetween(0, 100, W, 100).lineBetween(0, 250, W, 250);
-    const head = headPortrait(this, id, 'celebrating', 1.1).setPosition(W / 2 - 300, 235);
-    const big = comic(this, W / 2 + 60, 160, who, 84, '#FFF5E7', 10).setAngle(-3);
-    comic(this, W / 2 + 60, 225, `${data.score[0]}  -  ${data.score[1]}`, 40, '#FFF5E7', 6);
-    this.tweens.add({ targets: big, scale: { from: 2, to: 1 }, duration: 300, ease: 'Back.out' });
-    this.tweens.add({ targets: head, y: 165, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    const big = comic(this, 860, 132, who, 92, '#FFC647', 12).setAngle(-4);
+    this.tweens.add({ targets: big, scale: { from: 1.9, to: 1 }, duration: 260, ease: 'Back.out' });
+    const modeName = data.gameMode ? (MODES as any)[data.gameMode]?.name ?? '' : '';
+    if (modeName) comic(this, 860, 196, `${modeName} MODE`, 20, '#F4E9D8', 4);
+    // final score with both players' faces reacting
+    const sc = this.add.graphics();
+    slabShape(sc, 690, 226, 340, 96, PAL.uiDark, 14, 0.96);
+    for (const i of [0, 1] as const) {
+      const cid = data.chars[i];
+      const won = i === data.winner;
+      const hx = i === 0 ? 730 : 990;
+      const head = headPortrait(this, cid, won ? 'celebrating' : 'defeated', 0.62).setPosition(hx, 300);
+      if (i === 1) head.setScale(-0.62, 0.62);
+      comic(this, i === 0 ? 815 : 905, 274, String(data.score[i]), 64, won ? '#FFC647' : '#F4E9D8', 0);
+      sc.fillStyle(CHARACTERS[cid].color, 1).fillRoundedRect((i === 0 ? 815 : 905) - 20, 306, 40, 5, 2);
+    }
+    comic(this, 860, 272, '-', 44, '#A9AEC8', 0);
     // compact stats
-    const rows: [string, keyof PlayerStats][] = [['BUCKETS', 'makes'], ['PERFECT', 'perfects'], ['DUNKS', 'dunks'], ['ULTIMATES', 'ultimates'], ['BLOCKS', 'blocks'], ['STEALS', 'steals'], ['FALLS', 'falls']];
-    panel(this, W / 2, 330, 800, 92, PAL.uiDark, 0.9);
+    const rows: [string, keyof PlayerStats][] = [['BUCKETS', 'makes'], ['PERFECT', 'perfects'], ['DUNKS', 'dunks'], ['ULTS', 'ultimates'], ['BLOCKS', 'blocks'], ['STEALS', 'steals'], ['FALLS', 'falls']];
+    const st = this.add.graphics();
+    slabShape(st, 600, 350, 520, 96, PAL.uiDark, 14, 0.9);
     rows.forEach(([label, k], i) => {
-      const x = W / 2 - 342 + i * 114;
-      comic(this, x, 305, label, 17, '#A9AEC8', 0);
-      comic(this, x - 22, 340, String(data.stats[0][k]), 28, hex(CHARACTERS[data.chars[0]].color), 4);
-      comic(this, x + 22, 340, String(data.stats[1][k]), 28, hex(CHARACTERS[data.chars[1]].color), 4);
+      const x = 640 + i * 74;
+      comic(this, x, 372, label, 14, '#A9AEC8', 0);
+      comic(this, x - 16, 410, String(data.stats[0][k]), 26, hex(CHARACTERS[data.chars[0]].color), 4);
+      comic(this, x + 16, 410, String(data.stats[1][k]), 26, hex(CHARACTERS[data.chars[1]].color), 4);
     });
+
     // Leaving the results: exactly once, whatever mix of clicks, taps and keys
     // arrives. The match underneath is stopped (Phaser tears down its timers,
     // tweens, input and display list; the scene releases its own listeners) and
@@ -157,13 +200,26 @@ export class ResultsScene extends Phaser.Scene {
       this.scene.start(to === 'rematch' ? 'Match' : 'Menu');
     };
     const items = [
-      new ComicButton(this, W / 2, 662, 'REMATCH', () => go('rematch'), { w: 300, h: 64, color: PAL.yellow, primary: true }),
-      new ComicButton(this, W / 2 + 300, 668, 'MAIN MENU', () => go('menu'), { w: 220, h: 50, size: 26, color: PAL.magenta }),
+      new ComicButton(this, 760, 536, 'REMATCH', () => go('rematch'), { w: 290, h: 76, color: PAL.yellow, primary: true, size: 44 }),
+      new ComicButton(this, 1010, 536, 'MAIN MENU', () => go('menu'), { w: 200, h: 56, size: 26, color: PAL.magenta }),
     ];
     new MenuNav(this, items, 1);
     const kb = this.input.keyboard!;
+    kb.on('keydown-LEFT', () => { items[1].setFocus(false); items[0].setFocus(true); });
+    kb.on('keydown-RIGHT', () => { items[0].setFocus(false); items[1].setFocus(true); });
     kb.on('keydown-R', () => go('rematch'));
     kb.on('keydown-M', () => go('menu'));
+    comic(this, 860, 612, 'ENTER / R  REMATCH     ·     M  MAIN MENU', 15, '#A9AEC8', 0);
     Lifecycle.set('RESULTS', 'results shown');
   }
+
+  private place(dt: number): void {
+    this.t += dt;
+    if (!this.rig) return;
+    this.rig.snap(WIN_POSE[this.winId](this.t));
+    this.rig.setWorld(250, 700, 1, 1, 1, 2.9);
+    this.rig.apply(dt);
+  }
+
+  update(_t: number, delta: number): void { this.place(Math.min(0.05, delta / 1000)); }
 }

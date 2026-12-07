@@ -4,7 +4,7 @@
 
 Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to Vercel with no backend.
 
-![Intact court](docs/screenshots/01-intact-court.jpg)
+![Court Collapse V4](docs/screenshots/v4-04-gameplay.jpg)
 
 ## Play locally
 
@@ -12,8 +12,11 @@ Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to V
 npm install  #test
 npm run dev        # http://localhost:5173
 npm run build      # production build in dist/
-npm test           # headless gameplay tests (65 scenarios incl. CPU-vs-CPU matches in every mode)
+npm test           # headless gameplay tests (71 scenarios incl. CPU-vs-CPU matches in every mode)
+npm run test:browser   # lifecycle regression tests in a real browser (needs Chrome / Playwright)
 ```
+
+Open the game with `?lab` (or `?lab=faces`) for the character art review sheet.
 
 **Deploy to Vercel:** import the repo. Framework preset: Vite. Build command: `npm run build`. Output directory: `dist`.
 
@@ -100,26 +103,93 @@ You pick the mode on the character select screen. Every mode works vs CPU and in
 
 All balancing values live in `src/config/gameplay.ts`.
 
-## How the V2 visuals work
+## V4: the game-over freeze
 
-- **Sharp rendering** (`src/render/scale.ts`): the canvas is created at a render scale (RS) picked from the window size and devicePixelRatio, from 1 up to 2.5. Every camera zooms by RS, all vector art is rasterised at RS, and text renders at RS, so nothing is ever upscaled. Add `?rs=2` to the URL to force a scale.
-- **Vector art** (`src/art/svgArt.ts`, `src/art/characterArt.ts`): the background, court tiles, crack overlays, supports, end platforms, court markings, hoops, ball, effects and every character body part are generated as SVG in code. They're rasterised once at load.
-- **Modular court:**
-  - The 10 middle tiles are identical 96-unit slabs, each with its own steel support.
-  - The court markings are one strip, and each platform shows only its cropped slice of it. A broken tile takes its markings and support with it.
-  - The background contains no floor, hoops or players.
-- **Character rigs** (`src/render/Rig.ts`, `src/render/PlayerView.ts`):
-  - JET and BRICK are posed by forward kinematics. The run cycle follows distance travelled, jump poses follow vertical velocity, and the shot release pose lands on the release frame.
-  - Proportions can't drift between frames.
-  - The faces are the four expression heads from the original model sheet, cut out by `tools/extract_heads.py` and resampled to the exact on-screen size.
-- **One basketball:** while a player holds it, the ball is drawn at the rig's hand, and dribbling follows the hand. No character art contains a ball.
+**Symptom:** after a match ended, the results screen appeared but REMATCH and MAIN MENU did nothing. PAUSE > RESTART and QUIT TO MENU were broken too.
+
+**Root cause:**
+- V3 added a cleanup step to the match scene's `shutdown` handler that reset the camera zoom (`this.cameras.main.setZoom(RS)`).
+- Phaser's camera manager listens for the same event and had already destroyed the camera by the time that line ran, so it threw a `TypeError`.
+- The error happened inside Phaser's scene-switching queue (`SceneManager.processQueue`), which aborted the switch halfway: the match stopped, nothing new started, and no scene was left running.
+- Every exit from a match went through that handler, which is why all four buttons failed.
+
+**Fix (`src/scenes/MatchScene.ts`, `src/util/lifecycle.ts`, `src/scenes/OverlayScenes.ts`):**
+- **Explicit states.** The match now moves through BOOT, MAIN_MENU, MODE_SELECTION, MATCH_INITIALIZING, ROUND_START, PLAYING, ROUND_END, ULTIMATE_CINEMATIC, MATCH_ENDING, RESULTS and TRANSITIONING. Each state has defined entry and exit behaviour.
+- **Winning basket:**
+  - Player and CPU input stop, pausing is disabled, and any ultimate camera zoom is reset immediately.
+  - Slow motion and hit-stop are cleared before the results appear.
+  - The results open once the world reports the match over, and a 3.5-second watchdog guarantees they appear even if something goes wrong.
+- **Shutdown cleanup:** the handler now only releases what the scene owns outside Phaser: window and document listeners, which are tracked by owner in `Lifecycle`. Phaser cleans up its own cameras, tweens, timers and keyboard.
+- **Results buttons:** they work exactly once, whatever mix of clicks, taps and key presses arrives. There's a 250 ms guard so a key still held from the last play can't skip the screen. Leaving stops the match scene and starts a fresh one, or the menu. Characters, mode and difficulty are kept, and nothing is reloaded.
+- **Physics independence:** the results screen is its own scene, so it stays interactive while the match simulation is frozen underneath.
+
+**Regression tests (`tests/browser/lifecycle.mjs`, real Chrome, real input):**
+- Wins: CPU win by a normal basket (Classic), player 1 win with a modifier active (Chaos), win with a power-up active, player 1 ultimate win (typed combo), and CPU ultimate win.
+- Pause and resume before winning.
+- Rapid clicking: Rematch ×6, and Rematch + Main Menu + the M key all at once.
+- 10 match → results → rematch cycles.
+- 10 match → results → main menu → new match cycles through the real menus, across all three modes.
+- Touch rematch and menu.
+- Pause → Restart and Pause → Quit.
+
+Every new match is checked for a clean state:
+- one live match and one ball, with a 0-0 score
+- no broken tiles, ultimate charge or power-up effects carried over
+- camera zoom and time scale at their defaults
+- the same counts of scene, keyboard and DOM listeners as the first match
+
+## V4: visuals
+
+**Characters (`src/art/characterArt.ts`, `src/render/Rig.ts`, `src/render/PlayerView.ts`, `src/render/poses.ts`):**
+- JET and BRICK are rebuilt from scratch as illustrated 3/4-view parts with exaggerated proportions: the head is about 44% of the height, with big hands and oversized sneakers.
+- Every part uses one outline weight and three cel tones with light from the upper front. Shorts hems, wristbands, deltoid caps and the collar overlap the joints so limbs never visibly detach.
+- **JET:** swept spiky hair, an orange headband whose tails swing on a spring, a teal tank with a crown emblem, and orange and cream sneakers.
+- **BRICK:** blonde-tipped curls that bounce on a spring, a magenta jersey with a lime star, and lime high-tops.
+- **Expressions:** nine per character (neutral, confident, focused, straining, surprised, frustrated, celebrating, defeated, blink), driven by game events.
+- **Animation:**
+  - Breathing idle with blinking.
+  - A run cycle locked to the distance actually travelled, so feet never slide, even in slow motion.
+  - A skid when reversing direction, a take-off stretch and landing compression.
+  - Gather → set → release shooting; quick shots use a shorter motion.
+  - Dunk reach and slam, a block pose shown exactly while the block window is live, a crossover, a pump fake, falling flails, and character-specific victory and defeat poses.
+  - The held ball sits in the hands, a dribble bounce meets the hand at the top, and a released shot starts from the hands and eases onto its real path within a few frames.
+- **Equal hitboxes:** both characters share one body definition, so their collision boxes are identical whatever the art looks like.
+
+**Environment (`src/art/svgArt.ts`, `src/render/CourtView.ts`):**
+- **Background:** a calm sunset rooftop in four layers (sky, distant skyline, parapet and fence, the drop below the court). Nothing sits in the middle of the screen.
+- **Court:** one modular tile with a cream court surface, slate slab faces and subtle seams. A tile next to a gap gets a hard edge so gaps always read. The end platforms have deeper slabs and pillars.
+- **Hoops:** new hoops and net. The rim flexes on dunks.
+- **Balls:** normal, heavy and super-bounce variants, each drawn at its exact collision radius (9, 14 or 21), plus a gold Collapse Ball with an original cracked-tile emblem.
+
+**Effects:**
+- Gold impact bursts and radial ticks, a block swat arc, item pickup rings and victory confetti.
+- **Ultimates:** a comic impact frame (two frames of tinted speed lines converging on the rim), JET's teal and orange energy ribbon, and BRICK's lime shockwave.
+
+**UI:**
+- **Title screen:** both characters large on their colour slabs, a new logo with a cracked COLLAPSE, and drifting stripes.
+- **Character select:** fighting-game style.
+- **HUD:** a compact scoreboard with portraits that pop out of round badges and react to scoring.
+- **Results screen:** the winner animated on their colour.
+
+**Gameplay changes made for the new art (deliberate and measured):**
+- **Block box:** moved down and forward to where the new characters' raised hands are drawn. It was 102–158 above the feet and centred on the body; it's now 80–142 high and 20 forward. `tests/v4.ts` checks the drawn block hands are inside it.
+- **Block rate:** over 24 CPU-vs-CPU matches, 14.7% of shots were blocked before the change and 15.9% after.
+- **Character scale:** 1.08, so a character is about 21% of the screen height.
+
+**Not changed:** the simulation, shooting, modifiers, power-ups, Collapse Ball, combos, modes and CPU behave as in V3. All 65 V3 tests still pass.
+
+### Rendering
+
+- **Render scale** (`src/render/scale.ts`):
+  - The canvas is created at a render scale (RS) chosen from the window size and devicePixelRatio, from 1 up to 2.5. Every camera zooms by RS.
+  - All vector art and text are rasterised at RS. Characters are also rasterised at 3×RS for the menus, select screen and results, so large portraits aren't upscaled.
+  - Add `?rs=2` to the URL to force a scale.
+- **Smoothing:** antialiasing stays on. There are no pixel-art filters and no upscaled bitmaps; the game uses no bitmap art at all.
 
 ## Project layout
 
 ```
-art-source/            original supplied artwork (kept for reference; only the model sheet's faces are used)
-tools/extract_heads.py cuts the 4 expression heads per character from the model sheet
-public/assets/         face PNGs + metadata
+art-source/            original supplied artwork (reference only; nothing from it ships)
 src/
   config/              gameplay balance, characters, courts
   sim/World.ts         deterministic fixed-step simulation (no Phaser): players, ball, shots,
@@ -127,10 +197,12 @@ src/
   sim/modifiers.ts     round modifier registry, effective round config, shuffled modifier manager
   sim/CPU.ts           FSM CPU: shot selection, block timing, items, ultimates, gap-aware navigation
   art/                 SVG art generators + rasteriser
-  render/              render scale, court view, rigs, player view, effects
-  scenes/              preload, menu, character select, match, tutorial, overlays
+  render/              render scale, court view, character rig + poses, player view, effects
+  scenes/              preload, menu, character select, match, tutorial, overlays, art lab (?lab)
+  util/lifecycle.ts    explicit game states + tracked DOM listeners
   audio/Sound.ts       all SFX + music synthesised with Web Audio (no audio files)
-tests/                 headless gameplay tests
+tests/                 headless gameplay tests (run.ts, v3.ts, v4.ts)
+tests/browser/         lifecycle regression tests in a real browser
 docs/screenshots/      captured from the running game
 ```
 
@@ -149,7 +221,7 @@ docs/screenshots/      captured from the running game
 
 **Courts:** the Rooftop court is complete. Underground and Midnight are deliberately not built yet; the V2 brief asks for the first court to be finished first.
 
-Earlier builds are preserved on the `v1-first-build` and `v2-overhaul` branches.
+Earlier builds are preserved on the `v1-first-build`, `v2-overhaul` and `v3-chaos` branches.
 
 **Known limitations:**
 - Not yet tested on real phones or in Safari and Firefox. Browser checks so far are headless Chrome only.

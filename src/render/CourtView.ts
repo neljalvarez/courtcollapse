@@ -126,7 +126,7 @@ export class CourtView {
         const k = Math.min(1, pl.t / 0.8);
         v.root.setVisible(true).setAlpha(0.4 + 0.6 * k).setScale(1, 0.25 + 0.75 * k);
         v.root.x = pl.x0; v.root.y = pl.y + (1 - k) * 18;
-        v.crack?.setVisible(false); v.flash?.setFillStyle(0xffd04a, 0.35 * (1 - k));
+        v.crack?.setVisible(false); v.flash?.setFillStyle(0xffc647, 0.35 * (1 - k));
         continue;
       }
       if (pl.kind !== 'tile') continue;
@@ -138,7 +138,7 @@ export class CourtView {
         // crumbling court warning: visible cracks + a nervous shake before it goes
         const urgency = 1 - Math.min(1, pl.pending / 1.4);
         v.crack!.setVisible(true).setTexture(urgency < 0.6 ? 'crack_1' : 'crack_2');
-        v.flash!.setFillStyle(0xffd04a, 0.25 + 0.25 * Math.sin(time * (10 + urgency * 20)));
+        v.flash!.setFillStyle(0xffc647, 0.25 + 0.25 * Math.sin(time * (10 + urgency * 20)));
         v.root.x = pl.x0 + Math.sin(time * 60) * (reducedMotion ? 0.4 : 0.6 + urgency * 2);
         v.root.setDepth(DEPTH.crack);
         continue;

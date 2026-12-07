@@ -43,7 +43,7 @@ export class Hud {
       this.root.add(t);
       g.fillStyle(CHARACTERS[chars[i]].color, 1).fillRoundedRect(sx - 18, 60, 36, 4, 2);
     }
-    this.root.add(comic(scene, cx, 82, `FIRST TO ${target}`, 15, '#FFF5E7', 4));
+    this.root.add(comic(scene, cx, 82, target >= 99 ? 'PRACTICE' : `FIRST TO ${target}`, 15, '#FFF5E7', 4));
     this.pips = scene.add.graphics();
     this.root.add(this.pips);
     for (const i of [0, 1] as const) {
@@ -96,7 +96,7 @@ export class Hud {
     for (const i of [0, 1] as const) {
       const s = i === 0 ? -1 : 1;
       const col = CHARACTERS[this.chars[i]].color;
-      const n = Math.min(this.target, 9), step = n > 7 ? 8 : 9.5, r = 3.4;
+      const n = this.target >= 99 ? 0 : Math.min(this.target, 9), step = n > 7 ? 8 : 9.5, r = 3.4;
       for (let k = 0; k < n; k++) {
         const x = cx + s * 62 + s * k * step;
         g.fillStyle(k < this.score[i] ? col : 0x2a2e40, 1).fillCircle(x, 82, r);

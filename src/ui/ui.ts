@@ -5,8 +5,8 @@ import { RS } from '../render/scale';
 export const FONT = 'Bangers, Impact, sans-serif';
 export const MARKER = '"Permanent Marker", Bangers, sans-serif';
 export const PAL = {
-  navy: 0x272d45, uiDark: 0x181b28, uiWhite: 0xfff5e7, outline: 0x252330,
-  teal: 0x19b8ba, orange: 0xff782d, magenta: 0xd92b77, lime: 0xcbe739, yellow: 0xffd04a, green: 0x83e96c,
+  navy: 0x272d45, uiDark: 0x181b28, uiWhite: 0xfff5e7, outline: 0x20212b,
+  teal: 0x17b5b4, orange: 0xff8035, magenta: 0xda347e, lime: 0xc5e43c, yellow: 0xffc647, green: 0x83e96c,
   gray: 0x4a4f66,
 };
 export const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -54,9 +54,12 @@ export class ComicButton extends Phaser.GameObjects.Container {
       new Phaser.Math.Vector2(-w / 2 + sk + ox, -h / 2 + oy), new Phaser.Math.Vector2(w / 2 + ox, -h / 2 + oy),
       new Phaser.Math.Vector2(w / 2 - sk + ox, h / 2 + oy), new Phaser.Math.Vector2(-w / 2 + ox, h / 2 + oy),
     ];
-    g.fillStyle(PAL.uiDark, 1); g.fillPoints(pts(5, 6), true);
+    g.fillStyle(0x000000, 0.35); g.fillPoints(pts(4, 6), true);
     g.fillStyle(this.color, this.enabled ? 1 : 0.4); g.fillPoints(pts(0, 0), true);
-    g.lineStyle(this.focused ? 5 : 4, this.focused ? PAL.uiWhite : PAL.outline, 1); g.strokePoints(pts(0, 0), true);
+    // a light band across the top: same lighting as the characters
+    g.fillStyle(0xffffff, this.enabled ? 0.18 : 0.08); g.fillPoints([pts(0, 0)[0], pts(0, 0)[1], new Phaser.Math.Vector2(w / 2 - 3, -h / 2 + h * 0.28), new Phaser.Math.Vector2(-w / 2 + sk - 3, -h / 2 + h * 0.28)], true);
+    g.lineStyle(this.focused ? 5 : 3, this.focused ? PAL.uiWhite : PAL.outline, 1); g.strokePoints(pts(0, 0), true);
+    if (this.focused) { g.lineStyle(2, PAL.outline, 1); g.strokePoints(pts(0, 0).map((p) => p.clone().scale(1.04)), true); }
   }
   setFocus(f: boolean): this {
     if (f === this.focused) return this;
@@ -111,9 +114,9 @@ export class MenuNav {
 /** Simple dark panel with a hard shadow. */
 export function panel(scene: Phaser.Scene, x: number, y: number, w: number, h: number, color = PAL.uiDark, alpha = 0.96): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
-  g.fillStyle(0x000000, 0.35).fillRoundedRect(x - w / 2 + 8, y - h / 2 + 10, w, h, 14);
+  g.fillStyle(0x000000, 0.3).fillRoundedRect(x - w / 2, y - h / 2 + 6, w, h, 14);
   g.fillStyle(color, alpha).fillRoundedRect(x - w / 2, y - h / 2, w, h, 14);
-  g.lineStyle(4, PAL.outline, 1).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 14);
+  g.lineStyle(3, PAL.outline, 1).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 14);
   return g;
 }
 
