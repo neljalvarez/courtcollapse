@@ -172,6 +172,10 @@ export const MATCH = {
   /** final basket slow motion */
   finalSlowMo: 0.35,
   finalSlowMoTime: 0.9,
+  /** real seconds after the winning basket before the results appear (once the world reports 'over') */
+  resultsDelay: 1.2,
+  /** hard upper bound: the results appear by then whatever state the match is in */
+  resultsWatchdog: 3.5,
 };
 
 export const CPU_DIFFICULTY = {

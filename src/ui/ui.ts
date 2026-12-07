@@ -65,8 +65,14 @@ export class ComicButton extends Phaser.GameObjects.Container {
     this.scene.tweens.add({ targets: this, scale: f ? 1.06 : 1, duration: 100, ease: 'Back.out' });
     return this;
   }
+  setEnabled(on: boolean): this {
+    this.enabled = on;
+    this.draw();
+    if (this.input) this.input.cursor = on ? 'pointer' : 'default';
+    return this;
+  }
   press(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.active) return;
     Sound.unlock();
     Sound.play('select');
     this.scene.tweens.add({ targets: this, scale: 0.95, duration: 60, yoyo: true });
@@ -111,7 +117,20 @@ export function panel(scene: Phaser.Scene, x: number, y: number, w: number, h: n
   return g;
 }
 
+const leavingScenes = new WeakSet<Phaser.Scene>();
+
+/**
+ * Fade out and switch scene, exactly once. Extra calls (double clicks, a key and
+ * a click together) are ignored, and a timer backs up the fade callback so a
+ * transition can never be lost.
+ */
 export function fadeTo(scene: Phaser.Scene, key: string, data?: object): void {
+  if (leavingScenes.has(scene)) return;
+  leavingScenes.add(scene);
+  scene.events.once('shutdown', () => leavingScenes.delete(scene));
+  let done = false;
+  const go = () => { if (done) return; done = true; scene.scene.start(key, data); };
   scene.cameras.main.fadeOut(160, 24, 27, 40);
-  scene.cameras.main.once('camerafadeoutcomplete', () => scene.scene.start(key, data));
+  scene.cameras.main.once('camerafadeoutcomplete', go);
+  scene.time.delayedCall(400, go);
 }

@@ -7,11 +7,12 @@ import { Effects } from '../render/Effects';
 import { PlayerView } from '../render/PlayerView';
 import { ART, RS, setupCamera } from '../render/scale';
 import { CPUController } from '../sim/CPU';
-import { GameEvent, Input, Item, World } from '../sim/World';
+import { GameEvent, Input, Item, NO_INPUT, World } from '../sim/World';
 import { modifierById } from '../sim/modifiers';
 import { ComboHud, Hud, ModifierChip, TouchControls, UltBadges } from '../ui/Hud';
 import { comic, PAL } from '../ui/ui';
 import { getSettings, matchSetup, setSettings } from '../util/settings';
+import { AppState, Lifecycle } from '../util/lifecycle';
 import { Tutorial } from './Tutorial';
 import { POWER_NAMES, POWER_COLORS } from '../art/itemArt';
 import type { HeadMeta } from '../render/Rig';
@@ -38,6 +39,8 @@ export class MatchScene extends Phaser.Scene {
   private touch!: TouchControls;
   private keys!: Keys;
   private cpu: CPUController | null = null;
+  /** test hook (window.__cc.autoplay): a second CPU drives player 1 */
+  private cpu0: CPUController | null = null;
   private acc = 0;
   private hitstop = 0;
   private slowmo = 0;
@@ -54,11 +57,21 @@ export class MatchScene extends Phaser.Scene {
   private visHandler = () => { if (document.hidden) this.openPause(); };
   /** Phaser can't tell left and right Shift apart, so track Right Shift from the raw key code */
   private rshift = false;
-  private keyHandler = (e: KeyboardEvent) => { if (e.code === 'ShiftRight') this.rshift = e.type === 'keydown'; };
+  private keyHandler = (e: Event) => { const k = e as KeyboardEvent; if (k.code === 'ShiftRight') this.rshift = k.type === 'keydown'; };
+  /** Match lifecycle state (see util/lifecycle.ts). */
+  mstate: AppState = 'MATCH_INITIALIZING';
+  /** Real seconds since the winning basket; drives the bounded ending. */
+  private endT = -1;
+  private onResume = () => { this.lastNow = 0; };
 
   constructor() { super('Match'); }
 
   create(): void {
+    Lifecycle.liveMatches++;
+    Lifecycle.matchesStarted++;
+    this.setState('MATCH_INITIALIZING');
+    this.endT = -1;
+    this.rshift = false;
     setupCamera(this);
     const setup = matchSetup;
     const tut = setup.mode === 'tutorial';
@@ -92,22 +105,32 @@ export class MatchScene extends Phaser.Scene {
     kb.on('keydown-P', () => this.openPause());
 
     this.cpu = setup.mode === 'cpu' ? new CPUController(1, setup.difficulty, (Date.now() & 0xffff) + 1) : null;
+    this.cpu0 = !tut && (window as any).__cc?.autoplay ? new CPUController(0, 'hard', (Date.now() & 0xfff) + 7) : null;
     this.tutorial = tut ? new Tutorial(this, this.world) : null;
     this.acc = 0; this.hitstop = 0; this.slowmo = 0; this.resultsShown = false; this.lastNow = 0; this.framed = false;
     this.itemViews.clear();
-    this.events.on('resume', () => { this.lastNow = 0; });
+    this.events.on('resume', this.onResume);
     this.trail = [];
     if (!tut && !this.touch.visible && (getSettings().matchesPlayed ?? 0) < 3) this.showControlsHint();
     Sound.music('match');
     Sound.setIntensity(0);
-    document.addEventListener('visibilitychange', this.visHandler);
-    window.addEventListener('keydown', this.keyHandler);
-    window.addEventListener('keyup', this.keyHandler);
+    Lifecycle.listen('Match', document, 'visibilitychange', this.visHandler);
+    Lifecycle.listen('Match', window, 'keydown', this.keyHandler);
+    Lifecycle.listen('Match', window, 'keyup', this.keyHandler);
+    // Teardown. Phaser's own plugins (cameras, tweens, timers, keyboard, display
+    // list) clean themselves up on shutdown and may already be gone when this
+    // runs, so it must only release what this scene owns outside Phaser.
+    // (V3 touched the camera here; the camera manager had already been torn
+    // down, the handler threw inside Phaser's scene queue and every exit from
+    // a match froze the game.)
     this.events.once('shutdown', () => {
-      document.removeEventListener('visibilitychange', this.visHandler);
-      window.removeEventListener('keydown', this.keyHandler);
-      window.removeEventListener('keyup', this.keyHandler);
-      this.cameras.main.setZoom(RS);
+      Lifecycle.release('Match');
+      this.events.off('resume', this.onResume);
+      this.cpu = null; this.cpu0 = null;
+      this.tutorial = null;
+      this.itemViews.clear();
+      this.views = [];
+      Lifecycle.liveMatches--;
     });
     this.handleEvents(this.world.drainEvents());
   }
@@ -125,14 +148,23 @@ export class MatchScene extends Phaser.Scene {
     this.hint = c;
   }
 
+  private setState(next: AppState, why = ''): void {
+    this.mstate = next;
+    Lifecycle.set(next, why);
+  }
+
+  /** True while the match is being played (pause and player input allowed). */
+  get live(): boolean {
+    return this.mstate === 'ROUND_START' || this.mstate === 'PLAYING' || this.mstate === 'ROUND_END' || this.mstate === 'ULTIMATE_CINEMATIC';
+  }
+
   openPause(): void {
-    if (!this.scene.isActive() || this.world.phase === 'over') return;
+    if (!this.scene.isActive() || !this.live) return;
     Sound.play('back');
     this.scene.pause();
     this.scene.launch('Pause');
   }
 
-  rematch(): void { this.scene.restart(); }
 
   private readInput(idx: 0 | 1): Input {
     const k = this.keys;
@@ -156,15 +188,21 @@ export class MatchScene extends Phaser.Scene {
     this.lastNow = now;
     this.touch.update();
     const reduced = getSettings().reducedMotion;
-    if (this.hitstop > 0) this.hitstop -= dt;
+    if (this.mstate === 'MATCH_ENDING') this.updateEnding(dt);
+    // once the results are up the simulation is frozen; the scene keeps rendering
+    // (idle and victory animation) and the results scene owns all input
+    const simulate = this.mstate !== 'RESULTS' && this.mstate !== 'TRANSITIONING';
+    if (!simulate) { /* nothing to step */ }
+    else if (this.hitstop > 0) this.hitstop -= dt;
     else {
       let scale = 1;
       if (this.slowmo > 0) { this.slowmo -= dt; scale = reduced ? 1 : MATCH.finalSlowMo; }
       this.acc += dt * scale * ((window as any).__cc?.timeScale ?? 1);
       let steps = 0;
       while (this.acc >= SIM.dt && steps < SIM.maxStepsPerFrame) {
-        const i0 = this.readInput(0);
-        const i1 = this.cpu ? this.cpu.update(this.world, SIM.dt) : this.readInput(1);
+        const playing = this.live;
+        const i0 = !playing ? NO_INPUT : this.cpu0 ? this.cpu0.update(this.world, SIM.dt) : this.readInput(0);
+        const i1 = !playing ? NO_INPUT : this.cpu ? this.cpu.update(this.world, SIM.dt) : this.readInput(1);
         this.world.step([i0, i1]);
         this.handleEvents(this.world.drainEvents());
         this.acc -= SIM.dt;
@@ -172,6 +210,7 @@ export class MatchScene extends Phaser.Scene {
       }
       if (steps === SIM.maxStepsPerFrame) this.acc = 0;
     }
+    if (this.live || this.mstate === 'MATCH_INITIALIZING') this.trackPhase();
     this.render(dt);
     this.tutorial?.update(dt);
   }
@@ -254,8 +293,15 @@ export class MatchScene extends Phaser.Scene {
   }
 
   /** Short camera push-in on the ultimate, always restored to the exact framing afterwards. */
-  private frame(on: boolean, x = 640, y = 360): void {
+  private frame(on: boolean, x = 640, y = 360, instant = false): void {
     const cam = this.cameras.main;
+    if (instant) {
+      // hard reset: cancel any running zoom/pan and restore the exact default framing
+      this.framed = false;
+      cam.zoomEffect.reset(); cam.panEffect.reset();
+      setupCamera(this);
+      return;
+    }
     if (getSettings().reducedMotion) return;
     if (on && !this.framed) {
       this.framed = true;
@@ -423,7 +469,7 @@ export class MatchScene extends Phaser.Scene {
     this.fx.callout(txt, h.x + (side === 'left' ? 160 : -160), h.y - (e.ultimate ? 20 : 80), col, e.dunk ? 52 : 44, side === 'left' ? -6 : 6);
     if (this.hint) { const hint = this.hint; this.hint = undefined; this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() }); }
     Sound.setIntensity(Math.max(...(e.score as number[])) / this.world.pointsToWin);
-    if (e.final) this.slowmo = MATCH.finalSlowMoTime;
+    if (e.final) { this.slowmo = MATCH.finalSlowMoTime; this.beginEnding(); }
   }
 
   private onMatchOver(): void {
@@ -431,17 +477,61 @@ export class MatchScene extends Phaser.Scene {
     const human = matchSetup.mode !== 'cpu' || w.winner === 0;
     Sound.play(human ? 'victory' : 'defeat');
     Sound.setIntensity(0);
+    for (const v of this.views) v.setOutcome(v.idx === w.winner ? 'win' : 'lose');
+  }
+
+  /**
+   * The winning basket has gone in. Lock the match down: no more player input or
+   * CPU decisions, no ultimate framing, no pause. The simulation keeps running
+   * (input-free) just long enough for the ball to drop and the world to report
+   * 'over', then the results appear. A watchdog guarantees the results appear
+   * within a bounded time no matter what state the world is in.
+   */
+  private beginEnding(): void {
+    if (this.mstate === 'MATCH_ENDING' || this.mstate === 'RESULTS' || this.mstate === 'TRANSITIONING') return;
+    this.setState('MATCH_ENDING', 'winning basket');
+    this.endT = 0;
+    this.cpu = null; this.cpu0 = null;
+    this.combo.hide('ok');
+    this.touch.setContext(false, false);
     this.frame(false);
+    if (this.hint) { this.hint.destroy(); this.hint = undefined; }
     setSettings({ matchesPlayed: (getSettings().matchesPlayed ?? 0) + 1 });
-    if (this.resultsShown) return;
-    this.resultsShown = true;
-    this.time.delayedCall(1100, () => {
-      this.scene.launch('Results', {
-        winner: w.winner, score: [...w.score], chars: [...this.chars],
-        stats: w.players.map((p) => ({ ...p.stats })), mode: matchSetup.mode, gameMode: w.mode,
-      });
+  }
+
+  private updateEnding(dt: number): void {
+    this.endT += dt;
+    const over = this.world.phase === 'over';
+    if ((over && this.endT >= MATCH.resultsDelay) || this.endT >= MATCH.resultsWatchdog) this.showResults();
+  }
+
+  private showResults(): void {
+    if (this.mstate !== 'MATCH_ENDING') return;
+    const w = this.world;
+    // restore normal time and framing before handing over
+    this.slowmo = 0; this.hitstop = 0; this.acc = 0;
+    this.time.timeScale = 1; this.tweens.timeScale = 1;
+    this.frame(false, 0, 0, true);
+    this.setState('RESULTS');
+    const winner = w.winner >= 0 ? w.winner : (w.score[0] >= w.score[1] ? 0 : 1);
+    this.scene.launch('Results', {
+      winner, score: [...w.score], chars: [...this.chars],
+      stats: w.players.map((p) => ({ ...p.stats })), mode: matchSetup.mode, gameMode: w.mode,
     });
   }
+
+  /** Mirror the world's phase into the lifecycle state while the match is live. */
+  private trackPhase(): void {
+    const ph = this.world.phase;
+    const next: AppState = ph === 'ready' ? 'ROUND_START' : ph === 'play' ? 'PLAYING' : ph === 'scored' ? 'ROUND_END' : ph === 'ultimate' ? 'ULTIMATE_CINEMATIC' : this.mstate;
+    if (next !== this.mstate) this.setState(next);
+  }
+
+  /** Test hook: jump the score close to the end so a regression run reaches the results quickly. */
+  debugSetScore(a: number, b: number): void { this.world.score = [a, b]; this.hud.setScore([a, b]); }
+
+  /** Called by the results scene just before it leaves. */
+  leaving(): void { this.setState('TRANSITIONING', 'leaving match'); }
 
   showBanner(text: string, color: string, sub = '', ms = 600): void {
     const b = this.banner, s = this.sub;

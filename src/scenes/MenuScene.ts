@@ -6,6 +6,7 @@ import { PlayerView } from '../render/PlayerView';
 import { setupCamera } from '../render/scale';
 import { World } from '../sim/World';
 import { comic, ComicButton, fadeTo, MenuNav, PAL } from '../ui/ui';
+import { Lifecycle } from '../util/lifecycle';
 import { getSettings, matchSetup } from '../util/settings';
 import type { HeadMeta } from '../render/Rig';
 
@@ -32,6 +33,7 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     setupCamera(this);
+    Lifecycle.set('MAIN_MENU');
     this.cameras.main.fadeIn(220, 24, 27, 40);
     // the real court as the menu backdrop, with both players warming up
     this.world = new World();

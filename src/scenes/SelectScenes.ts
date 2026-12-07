@@ -5,6 +5,7 @@ import { Difficulty, GameMode, MODES, VIEW } from '../config/gameplay';
 import { BASE_POSE, HeadMeta, Pose, Rig } from '../render/Rig';
 import { ART, setupCamera } from '../render/scale';
 import { comic, ComicButton, fadeTo, PAL, MARKER } from '../ui/ui';
+import { Lifecycle } from '../util/lifecycle';
 import { getSettings, matchSetup, setSettings } from '../util/settings';
 
 const IDLE: Pose = { ...BASE_POSE };
@@ -24,6 +25,7 @@ export class CharSelectScene extends Phaser.Scene {
 
   create(): void {
     setupCamera(this);
+    Lifecycle.set('MODE_SELECTION');
     this.cameras.main.fadeIn(200, 24, 27, 40);
     this.add.image(0, 0, 'bg_rooftop').setOrigin(0).setScale(ART);
     this.add.rectangle(0, 0, VIEW.w, VIEW.h, PAL.uiDark, 0.55).setOrigin(0);

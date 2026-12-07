@@ -6,6 +6,7 @@ import { PlayerStats } from '../sim/World';
 import { ART, setupCamera } from '../render/scale';
 import { comic, ComicButton, MenuNav, PAL, panel, hex } from '../ui/ui';
 import { getSettings, setSettings, Settings } from '../util/settings';
+import { Lifecycle } from '../util/lifecycle';
 import type { MatchScene } from './MatchScene';
 
 function dim(scene: Phaser.Scene, a = 0.55): void {
@@ -19,12 +20,20 @@ export class PauseScene extends Phaser.Scene {
     dim(this);
     panel(this, 640, 370, 420, 430);
     comic(this, 640, 205, 'PAUSED', 64, '#FFD04A', 8).setAngle(-3);
-    const resume = () => { this.scene.stop(); this.scene.resume('Match'); };
+    let leaving = false;
+    const resume = () => { if (leaving) return; leaving = true; this.scene.stop(); this.scene.resume('Match'); };
+    const leave = (to: 'Match' | 'Menu') => {
+      if (leaving) return;
+      leaving = true;
+      (this.scene.get('Match') as MatchScene).leaving();
+      this.scene.stop('Match');
+      this.scene.start(to);
+    };
     const items = [
       new ComicButton(this, 640, 292, 'RESUME', resume, { w: 300, color: PAL.yellow, primary: true, h: 60, size: 34 }),
-      new ComicButton(this, 640, 366, 'RESTART', () => { this.scene.stop(); this.scene.stop('Match'); this.scene.start('Match'); }, { w: 280, h: 52, color: PAL.teal, size: 28 }),
+      new ComicButton(this, 640, 366, 'RESTART', () => leave('Match'), { w: 280, h: 52, color: PAL.teal, size: 28 }),
       new ComicButton(this, 640, 432, 'SETTINGS', () => { this.scene.pause(); this.scene.launch('Settings', { from: 'Pause' }); }, { w: 280, h: 52, color: PAL.gray, size: 28 }),
-      new ComicButton(this, 640, 498, 'QUIT TO MENU', () => { this.scene.stop('Match'); this.scene.stop(); this.scene.start('Menu'); }, { w: 280, h: 52, color: PAL.magenta, size: 28 }),
+      new ComicButton(this, 640, 498, 'QUIT TO MENU', () => leave('Menu'), { w: 280, h: 52, color: PAL.magenta, size: 28 }),
     ];
     new MenuNav(this, items, 1, resume);
     this.input.keyboard!.on('keydown-P', resume);
@@ -131,11 +140,29 @@ export class ResultsScene extends Phaser.Scene {
       comic(this, x - 22, 340, String(data.stats[0][k]), 28, hex(CHARACTERS[data.chars[0]].color), 4);
       comic(this, x + 22, 340, String(data.stats[1][k]), 28, hex(CHARACTERS[data.chars[1]].color), 4);
     });
-    const match = () => this.scene.get('Match') as MatchScene;
+    // Leaving the results: exactly once, whatever mix of clicks, taps and keys
+    // arrives. The match underneath is stopped (Phaser tears down its timers,
+    // tweens, input and display list; the scene releases its own listeners) and
+    // a fresh one is started with the same characters, mode and difficulty.
+    const opened = performance.now();
+    let leaving = false;
+    const go = (to: 'rematch' | 'menu') => {
+      // ignore input for a moment so a key still held from the last play can't skip the screen
+      if (leaving || performance.now() - opened < 250) return;
+      leaving = true;
+      items.forEach((b) => b.setEnabled(false));
+      (this.scene.get('Match') as MatchScene).leaving();
+      this.scene.stop('Match');
+      this.scene.start(to === 'rematch' ? 'Match' : 'Menu');
+    };
     const items = [
-      new ComicButton(this, W / 2, 662, 'REMATCH', () => { this.scene.stop(); match().rematch(); }, { w: 300, h: 64, color: PAL.yellow, primary: true }),
-      new ComicButton(this, W / 2 + 300, 668, 'MAIN MENU', () => { this.scene.stop(); this.scene.stop('Match'); this.scene.start('Menu'); }, { w: 220, h: 50, size: 26, color: PAL.magenta }),
+      new ComicButton(this, W / 2, 662, 'REMATCH', () => go('rematch'), { w: 300, h: 64, color: PAL.yellow, primary: true }),
+      new ComicButton(this, W / 2 + 300, 668, 'MAIN MENU', () => go('menu'), { w: 220, h: 50, size: 26, color: PAL.magenta }),
     ];
     new MenuNav(this, items, 1);
+    const kb = this.input.keyboard!;
+    kb.on('keydown-R', () => go('rematch'));
+    kb.on('keydown-M', () => go('menu'));
+    Lifecycle.set('RESULTS', 'results shown');
   }
 }

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "tsx tests/run.ts",
+    "test:browser": "node tests/browser/lifecycle.mjs",
     "assets": "python3 tools/extract_heads.py"
   },
   "dependencies": {

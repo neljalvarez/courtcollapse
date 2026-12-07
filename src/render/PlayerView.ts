@@ -66,6 +66,10 @@ export class PlayerView {
     }
   }
 
+  /** end-of-match reaction (win / lose); null while playing */
+  outcome: 'win' | 'lose' | null = null;
+  setOutcome(o: 'win' | 'lose' | null): void { this.outcome = o; }
+
   /** a quick full spin (double jump) */
   spinOnce(): void { this.spinT = 0.34; }
 
