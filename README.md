@@ -2,7 +2,7 @@
 
 **Every Bucket Breaks the Court.** A competitive 2D arcade basketball game for the browser. Every basket you score permanently knocks out the piece of court you shot from.
 
-Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to Vercel with no backend.
+Built with Phaser 3, TypeScript and Vite. It's a static site, so it deploys to Vercel with *NO* backend.
 
 ![Court Collapse V4](docs/screenshots/v4-04-gameplay.jpg)
 
